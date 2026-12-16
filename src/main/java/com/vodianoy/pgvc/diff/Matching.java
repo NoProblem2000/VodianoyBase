@@ -42,6 +42,19 @@ final class Matching<T> {
     static <T> Matching<T> of(Collection<T> fromObjects, Collection<T> toObjects, Function<T, Long> identity,
                               Function<T, String> name, boolean useIdentity,
                               Function<T, String> plainName, BiPredicate<T, T> compatible) {
+        return of(fromObjects, toObjects, identity, name, useIdentity, plainName, compatible, false);
+    }
+
+    /**
+     * Same as above, with control over the fallback when identities are comparable. The sequence diff sets
+     * {@code fallbackWithIdentity} to true: PostgreSQL preserves a sequence OID on a real move, but some migration
+     * scripts recreate the sequence in the new schema. A uniquely named counterpart in the other schema is still the
+     * same sequence as far as the history is concerned.
+     */
+    static <T> Matching<T> of(Collection<T> fromObjects, Collection<T> toObjects, Function<T, Long> identity,
+                              Function<T, String> name, boolean useIdentity,
+                              Function<T, String> plainName, BiPredicate<T, T> compatible,
+                              boolean fallbackWithIdentity) {
         Matching<T> m = new Matching<>();
         Set<T> usedTo = Collections.newSetFromMap(new IdentityHashMap<>());
         Map<T, T> pairs = new IdentityHashMap<>();
@@ -77,7 +90,7 @@ final class Matching<T> {
                 pairs.put(f, t);
             }
         }
-        if (!useIdentity && plainName != null) {
+        if ((!useIdentity || fallbackWithIdentity) && plainName != null) {
             pairMovedByName(fromObjects, toObjects, pairs, usedTo, plainName, compatible);
         }
         for (T f : fromObjects) {
@@ -96,7 +109,11 @@ final class Matching<T> {
         return m;
     }
 
-    /** Pairs leftovers that share an unqualified name when there is exactly one candidate on each side. */
+    /**
+     * Pairs leftovers that share an unqualified name. A pair is accepted only when the compatibility check leaves
+     * exactly one candidate on each side of the pair; several same-named objects are therefore paired only when
+     * their owner / columns / shape tell them apart.
+     */
     private static <T> void pairMovedByName(Collection<T> fromObjects, Collection<T> toObjects,
                                             Map<T, T> pairs, Set<T> usedTo, Function<T, String> plainName,
                                             BiPredicate<T, T> compatible) {
@@ -115,13 +132,47 @@ final class Matching<T> {
         for (Map.Entry<String, List<T>> e : fromLeft.entrySet()) {
             List<T> from = e.getValue();
             List<T> to = toLeft.get(e.getKey());
-            if (from.size() != 1 || to == null || to.size() != 1) {
+            if (to == null) {
                 continue;
             }
-            T f = from.get(0);
-            T t = to.get(0);
-            if ((compatible == null || compatible.test(f, t)) && usedTo.add(t)) {
-                pairs.put(f, t);
+            while (true) {
+                T pairFrom = null;
+                T pairTo = null;
+                for (T f : from) {
+                    if (pairs.containsKey(f)) {
+                        continue;
+                    }
+                    T only = null;
+                    int candidates = 0;
+                    for (T t : to) {
+                        if (usedTo.contains(t) || (compatible != null && !compatible.test(f, t))) {
+                            continue;
+                        }
+                        only = t;
+                        if (++candidates > 1) {
+                            break;
+                        }
+                    }
+                    if (candidates != 1) {
+                        continue;
+                    }
+                    int reverse = 0;
+                    for (T other : from) {
+                        if (!pairs.containsKey(other) && (compatible == null || compatible.test(other, only))) {
+                            reverse++;
+                        }
+                    }
+                    if (reverse == 1) {
+                        pairFrom = f;
+                        pairTo = only;
+                        break;
+                    }
+                }
+                if (pairFrom == null) {
+                    break;
+                }
+                pairs.put(pairFrom, pairTo);
+                usedTo.add(pairTo);
             }
         }
     }
