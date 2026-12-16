@@ -338,4 +338,48 @@ class SchemaMoveTest {
                 .extracting(ChangeItem::getChangeType)
                 .doesNotContain(ChangeType.DELETED, ChangeType.ADDED);
     }
+
+    @Test
+    void aSequenceUsedByAColumnDefaultIsLinkedToItsTable() {
+        List<String> schemas = List.of("mdc", "scada");
+        TableModel prodTable = table(200, "scada", "counter_types",
+                col(1, "id", "integer", "nextval('scada.counter_type_id_seq'::regclass)"));
+        TableModel devTable = table(100, "mdc", "counter_types",
+                col(1, "id", "integer", "nextval('mdc.counter_type_id_seq'::regclass)"));
+        DatabaseSnapshot prod = tableSnapshot("9:2@prod", schemas, prodTable,
+                sequence(600, "scada", "counter_type_id_seq"));
+        DatabaseSnapshot dev = tableSnapshot("7:1@dev", schemas, devTable,
+                sequence(500, "mdc", "counter_type_id_seq"));
+
+        SchemaDiffResult r = engine.diffAcrossEnvironments(prod, dev);
+
+        ChangeItem seq = r.getChanges().stream()
+                .filter(c -> c.getObjectType() == ObjectType.SEQUENCE
+                        && c.getChangeType() == ChangeType.RENAMED)
+                .findFirst().orElseThrow();
+        assertThat(seq.getObjectName()).isEqualTo("mdc.counter_type_id_seq");
+        assertThat(seq.getRelatedTable()).isEqualTo("mdc.counter_types");
+    }
+
+    @Test
+    void deletedAndAddedSequencesAreLinkedToTheirTablesForGrouping() {
+        List<String> schemas = List.of("mdc", "scada");
+        TableModel prodTable = table(200, "scada", "counter_types",
+                col(1, "id", "integer", "nextval('scada.old_counter_seq'::regclass)"));
+        TableModel devTable = table(100, "mdc", "counter_types",
+                col(1, "id", "integer", "nextval('mdc.new_counter_seq'::regclass)"));
+        DatabaseSnapshot prod = tableSnapshot("9:2@prod", schemas, prodTable,
+                sequence(600, "scada", "old_counter_seq"));
+        DatabaseSnapshot dev = tableSnapshot("7:1@dev", schemas, devTable,
+                sequence(500, "mdc", "new_counter_seq"));
+
+        SchemaDiffResult r = engine.diffAcrossEnvironments(prod, dev);
+
+        assertThat(r.getChanges()).anyMatch(c -> c.getObjectType() == ObjectType.SEQUENCE
+                && c.getChangeType() == ChangeType.DELETED
+                && "mdc.counter_types".equals(c.getRelatedTable()));
+        assertThat(r.getChanges()).anyMatch(c -> c.getObjectType() == ObjectType.SEQUENCE
+                && c.getChangeType() == ChangeType.ADDED
+                && "mdc.counter_types".equals(c.getRelatedTable()));
+    }
 }

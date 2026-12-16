@@ -355,6 +355,8 @@ public class SchemaDiffEngine {
         private Matching<SequenceModel> sequenceMatching;
         /** from-key of a sequence -> to-key; used to ignore schema-only changes in column defaults. */
         private final Map<String, String> sequenceMapping = new HashMap<>();
+        /** sequence key (from or to snapshot) -> table it belongs to; used for grouping in the UI. */
+        private final Map<String, String> sequenceTables = new HashMap<>();
 
         private Matching<TableModel> tables;
         private Matching<ViewModel> views;
@@ -409,6 +411,7 @@ public class SchemaDiffEngine {
             for (Matching.Pair<SequenceModel> p : sequenceMatching.matched) {
                 sequenceMapping.put(p.from().getQualifiedName(), p.to().getQualifiedName());
             }
+            indexSequenceTables();
 
             planRecreations();
 
@@ -419,6 +422,69 @@ public class SchemaDiffEngine {
             diffTables();
             diffViews();
             diffSequences();
+            linkSequencesToTables();
+        }
+
+        /**
+         * Builds sequence -> table links from ownership ({@code OWNED BY}) and from column defaults using
+         * {@code nextval(...)}. Ownership wins when both are known.
+         */
+        private void indexSequenceTables() {
+            indexSequenceOwners(from);
+            indexSequenceOwners(to);
+            indexSequenceReferences(from);
+            indexSequenceReferences(to);
+        }
+
+        private void indexSequenceOwners(DatabaseSnapshot snapshot) {
+            if (snapshot == null || snapshot.getSequences() == null) {
+                return;
+            }
+            for (SequenceModel sequence : snapshot.getSequences().values()) {
+                if (sequence.getOwnedByTable() != null) {
+                    sequenceTables.putIfAbsent(sequence.getQualifiedName(), sequence.getOwnedByTable());
+                }
+            }
+        }
+
+        private void indexSequenceReferences(DatabaseSnapshot snapshot) {
+            if (snapshot == null || snapshot.getTables() == null) {
+                return;
+            }
+            for (TableModel table : new TreeMap<>(snapshot.getTables()).values()) {
+                if (table.getColumns() == null) {
+                    continue;
+                }
+                for (ColumnModel column : table.getColumns().values()) {
+                    if (column.getDefaultValue() == null) {
+                        continue;
+                    }
+                    Matcher matcher = NEXTVAL_DEFAULT.matcher(column.getDefaultValue());
+                    while (matcher.find()) {
+                        String literal = matcher.group(1).replace("''", "'");
+                        String sequenceKey = resolveSequenceKey(literal, snapshot);
+                        if (sequenceKey != null) {
+                            sequenceTables.putIfAbsent(sequenceKey, table.getQualifiedName());
+                        }
+                    }
+                }
+            }
+        }
+
+        private void linkSequencesToTables() {
+            for (ChangeItem item : items) {
+                if (item.getObjectType() == ObjectType.SEQUENCE && item.getRelatedTable() == null) {
+                    String related = sequenceTables.get(item.getObjectName());
+                    if (related != null) {
+                        String mapped = relationMapping.get(related);
+                        // for a removed sequence whose table is also removed, keep the old table as the link
+                        if (mapped != null && !mapped.startsWith(DROPPED)) {
+                            related = mapped;
+                        }
+                        item.setRelatedTable(related);
+                    }
+                }
+            }
         }
 
         // ------------------------------------------------------------------ bookkeeping

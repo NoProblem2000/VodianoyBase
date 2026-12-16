@@ -143,6 +143,9 @@ export function groupChanges(changes: ChangeItem[]): ChangeGroup[] {
     }
     const own = baseName(c.rootName ?? c.objectName, false);
     if (c.objectType === 'SEQUENCE') {
+      if (c.relatedTable) {
+        return baseName(c.relatedTable, false);
+      }
       const found = bases.has(own) ? own : containedBase(own, baseList);
       if (found) return found;
     }
