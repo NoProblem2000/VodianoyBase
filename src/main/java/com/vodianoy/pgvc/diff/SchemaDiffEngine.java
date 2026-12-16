@@ -46,7 +46,9 @@ import static com.vodianoy.pgvc.util.SqlIdentifiers.qualifiedKey;
  *
  * <p>Renames are recognised by identity: a table / view / sequence / index / constraint that keeps its OID, or a
  * column that keeps its attnum, but changes its name becomes {@code ALTER ... RENAME}. Identities are only compared
- * when both snapshots come from the same database.
+ * when both snapshots come from the same database. When they are not comparable (another environment, a snapshot
+ * recorded in another environment), a table / view / sequence that changed its schema is still recognised as a move
+ * by its unambiguous unqualified name and becomes {@code ALTER ... SET SCHEMA} instead of DROP + CREATE.
  *
  * <p>Statements are emitted in a dependency-safe order: views that read changed columns are dropped first
  * ({@code DROP VIEW IF EXISTS}) and recreated last ({@code CREATE OR REPLACE VIEW}); partitioned parents are created
@@ -101,7 +103,8 @@ public class SchemaDiffEngine {
 
     /**
      * Comparison of two different environments (sync / push, verification after a push, linking): objects are
-     * matched strictly by name, never by OID or attnum, which mean nothing in another database.
+     * matched by name, never by OID or attnum, which mean nothing in another database. A unique unqualified name that
+     * only changed its schema is treated as a move ({@code ALTER ... SET SCHEMA}), not as DROP + CREATE.
      */
     public SchemaDiffResult diffAcrossEnvironments(DatabaseSnapshot from, DatabaseSnapshot to) {
         return diffAcrossEnvironments(from, to, DiffMode.PLANNED);
@@ -116,7 +119,9 @@ public class SchemaDiffEngine {
      * {@code targetExternalSnapshot} (e.g. a snapshot exported from Dev).
      *
      * <p>With {@code matchByNameOnly} objects are paired strictly by their (case-sensitive) qualified names; OIDs and
-     * attnums are ignored, so nothing is reported as renamed. Objects of the target missing in the current database are
+     * attnums are ignored, so nothing is reported as renamed. The one exception is a move to another schema: an
+     * unambiguously named table / view / sequence whose schema changed is {@code ALTER ... SET SCHEMA}, not DROP +
+     * CREATE. Objects of the target missing in the current database are
      * {@code ADDED}; objects that exist only in the current database are {@code DELETED} with
      * {@link ChangeItem#isExtraInTargetDb()} set — dropping them is the caller's explicit decision.
      *
@@ -288,6 +293,42 @@ public class SchemaDiffEngine {
         private final DiffMode mode;
         private final DiffTexts tx;
 
+        /** True when two leftover tables can be one table moved to another schema (same kind and column types). */
+        private static boolean compatibleTableMove(TableModel a, TableModel b) {
+            if (a.isPartition() != b.isPartition() || a.isPartitioned() != b.isPartitioned()) {
+                return false;
+            }
+            Map<String, ColumnModel> ca = a.getColumns() == null ? Map.of() : a.getColumns();
+            Map<String, ColumnModel> cb = b.getColumns() == null ? Map.of() : b.getColumns();
+            if (!ca.keySet().equals(cb.keySet())) {
+                return false;
+            }
+            for (ColumnModel col : ca.values()) {
+                ColumnModel other = cb.get(col.getName());
+                if (!Objects.equals(col.getDataType(), other.getDataType())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /** A move across schemas keeps sequence ownership: the same table (by simple name) and the same column. */
+        private static boolean compatibleSequenceMove(SequenceModel a, SequenceModel b) {
+            if ((a.getOwnedByTable() == null) != (b.getOwnedByTable() == null)) {
+                return false;
+            }
+            if (a.getOwnedByTable() == null) {
+                return true;
+            }
+            return simpleName(a.getOwnedByTable()).equals(simpleName(b.getOwnedByTable()))
+                    && Objects.equals(a.getOwnedByColumn(), b.getOwnedByColumn());
+        }
+
+        private static String simpleName(String qualifiedName) {
+            int dot = qualifiedName.lastIndexOf('.');
+            return dot < 0 ? qualifiedName : qualifiedName.substring(dot + 1);
+        }
+
         /** from-key of a table / view -> to-key, or DROPPED marker. */
         private final Map<String, String> relationMapping = new HashMap<>();
         private final Set<String> droppedTables = new HashSet<>();
@@ -296,6 +337,8 @@ public class SchemaDiffEngine {
         private final Set<String> affectedTables = new HashSet<>();
         /** Why a view has to be recreated, by from-key. */
         private final Map<String, String> viewRecreateReason = new HashMap<>();
+        /** from-key of a table moved to another schema -> its new schema; owned sequences follow it implicitly. */
+        private final Map<String, String> movedTableSchemas = new HashMap<>();
 
         private Matching<TableModel> tables;
         private Matching<ViewModel> views;
@@ -320,12 +363,19 @@ public class SchemaDiffEngine {
         }
 
         void execute() {
+            // Without comparable identities (another database / a snapshot recorded in another environment) a table
+            // moved by ALTER TABLE ... SET SCHEMA keeps its unqualified name; pair the leftovers so the diff says
+            // MOVE instead of DROP + CREATE.
             tables = Matching.of(sorted(from.getTables()), sorted(to.getTables()), TableModel::getOid,
-                    TableModel::getQualifiedName, sameDb);
+                    TableModel::getQualifiedName, sameDb, TableModel::getName, Run::compatibleTableMove);
             views = Matching.of(sorted(from.getViews()), sorted(to.getViews()), ViewModel::getOid,
-                    ViewModel::getQualifiedName, sameDb);
+                    ViewModel::getQualifiedName, sameDb, ViewModel::getName,
+                    (a, b) -> a.isMaterialized() == b.isMaterialized());
             for (Matching.Pair<TableModel> p : tables.matched) {
                 relationMapping.put(p.from().getQualifiedName(), p.to().getQualifiedName());
+                if (!p.from().getSchemaName().equals(p.to().getSchemaName())) {
+                    movedTableSchemas.put(p.from().getQualifiedName(), p.to().getSchemaName());
+                }
             }
             for (TableModel t : tables.removed) {
                 relationMapping.put(t.getQualifiedName(), DROPPED + t.getQualifiedName());
@@ -1424,7 +1474,8 @@ public class SchemaDiffEngine {
 
         private void diffSequences() {
             Matching<SequenceModel> sm = Matching.of(sorted(from.getSequences()), sorted(to.getSequences()),
-                    SequenceModel::getOid, SequenceModel::getQualifiedName, sameDb);
+                    SequenceModel::getOid, SequenceModel::getQualifiedName, sameDb, SequenceModel::getName,
+                    Run::compatibleSequenceMove);
             for (SequenceModel s : sm.removed) {
                 ChangeItem item = item(ChangeType.DELETED, ObjectType.SEQUENCE, s.getQualifiedName(), tx.t("sequence.dropped"),
                         pairKey("sequence", id(s.getOid()), null));
@@ -1449,14 +1500,28 @@ public class SchemaDiffEngine {
                 String fromId = id(f.getOid());
                 String toId = id(t.getOid());
                 String tq = qualified(t.getSchemaName(), t.getName());
-                if (!f.getSchemaName().equals(t.getSchemaName()) || !f.getName().equals(t.getName())) {
+                // A sequence owned by a table column moves with the table: PostgreSQL does not allow moving an owned
+                // sequence on its own ("cannot move an owned sequence into another schema"). Emit no separate
+                // SET SCHEMA then - the table's ALTER TABLE ... SET SCHEMA already did it.
+                String movedOwnerSchema = f.getOwnedByTable() == null ? null
+                        : movedTableSchemas.get(f.getOwnedByTable());
+                // the sequence must still be owned by the moved table in the target state, otherwise its ownership
+                // is released before the table move and it does not travel with the table
+                boolean ownerStillMovedTable = f.getOwnedByTable() != null && t.getOwnedByTable() != null
+                        && t.getOwnedByTable().equals(mapRelation(f.getOwnedByTable()));
+                boolean movedWithOwner = movedOwnerSchema != null && ownerStillMovedTable
+                        && !f.getSchemaName().equals(movedOwnerSchema)
+                        && t.getSchemaName().equals(movedOwnerSchema);
+                boolean schemaMoved = !f.getSchemaName().equals(t.getSchemaName()) && !movedWithOwner;
+                boolean renamed = !f.getName().equals(t.getName());
+                if (schemaMoved || renamed) {
                     ChangeItem item = item(ChangeType.RENAMED, ObjectType.SEQUENCE, t.getQualifiedName(),
                             tx.t("renamed", f.getQualifiedName()), pairKey("sequence-rename", fromId, toId));
-                    if (!f.getSchemaName().equals(t.getSchemaName())) {
+                    if (schemaMoved) {
                         emit(RENAME_RELATION, item, "ALTER SEQUENCE " + qualified(f.getSchemaName(), f.getName())
                                 + " SET SCHEMA " + ident(t.getSchemaName()) + ";");
                     }
-                    if (!f.getName().equals(t.getName())) {
+                    if (renamed) {
                         emit(RENAME_RELATION, item, "ALTER SEQUENCE " + qualified(t.getSchemaName(), f.getName())
                                 + " RENAME TO " + ident(t.getName()) + ";");
                     }

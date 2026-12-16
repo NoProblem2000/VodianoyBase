@@ -6,7 +6,9 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.vodianoy.pgvc.common.ApiException;
 import com.vodianoy.pgvc.config.PgVcProperties;
 import com.vodianoy.pgvc.diff.ChangeItem;
+import com.vodianoy.pgvc.diff.ChangeType;
 import com.vodianoy.pgvc.diff.CrossSchemaSequenceCheck;
+import com.vodianoy.pgvc.diff.ObjectType;
 import com.vodianoy.pgvc.diff.QuickFix;
 import com.vodianoy.pgvc.diff.SchemaDiffEngine;
 import com.vodianoy.pgvc.environment.DiscoveredDatabase;
@@ -177,6 +179,24 @@ class FieldFeedbackIntegrationTest {
         // the fix is computed by the server: an object without a problem cannot be "fixed"
         assertThatThrownBy(() -> vc.applyQuickFix(new QuickFixRequest("dev", "mdc.mnemo_schemes.id", null, null, null)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo("quickFix.notFound"));
+    }
+
+    @Test
+    void movingATableToAnotherSchemaIsASetSchemaMoveTogetherWithItsOwnedSequence() throws Exception {
+        sql(DB, "ALTER TABLE scada.mnemo_schemes SET SCHEMA mdc;");
+
+        WorkingTreeStatus wt = vc.getWorkingTreeStatus("dev");
+        assertThat(wt.diff().getChanges()).anyMatch(c -> c.getObjectType() == ObjectType.TABLE
+                && c.getChangeType() == ChangeType.RENAMED && "mdc.mnemo_schemes".equals(c.getObjectName()));
+        assertThat(wt.diff().getChanges()).noneMatch(c -> c.getChangeType() == ChangeType.DELETED);
+        // the sequence follows the table: ALTER SEQUENCE ... SET SCHEMA would fail on an owned sequence
+        assertThat(wt.diff().getUpSql()).contains("ALTER TABLE scada.mnemo_schemes SET SCHEMA mdc;")
+                .doesNotContain("DROP TABLE", "CREATE TABLE", "ALTER SEQUENCE");
+        assertThat(wt.diff().getDownSql()).contains("ALTER TABLE mdc.mnemo_schemes SET SCHEMA scada;")
+                .doesNotContain("DROP TABLE", "CREATE TABLE", "ALTER SEQUENCE");
+
+        vc.commitWorkingTree("dev", new CommitRequest("Move mnemo_schemes to mdc", "alice", null, null, null));
+        assertThat(vc.getWorkingTreeStatus("dev").diff().isHasChanges()).isFalse();
     }
 
     @Test

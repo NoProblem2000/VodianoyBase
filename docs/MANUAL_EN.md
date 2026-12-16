@@ -137,7 +137,8 @@ All introspection queries run in one read-only `REPEATABLE READ` transaction —
 extensions (`pg_depend.deptype = 'e'`) and the `_pgvc` schema are skipped.
 
 OIDs and attnums are compared **only within one database of one environment** (snapshot identity
-`system_identifier:database_oid@environment`). Between environments objects are matched strictly by name.
+`system_identifier:database_oid@environment`). Between environments objects are matched by name; moving a table, view
+or sequence to another schema under an unambiguous name is recognised as `ALTER ... SET SCHEMA`, not DROP + CREATE.
 
 ### 1.5. Commit, snapshot and hash
 
@@ -448,7 +449,8 @@ executed. Afterwards the target is "behind" and later commits are pushed normall
 ### 4.3. Method 2: state-based sync with `.pgsnap.json`
 
 When the customer has their own database without our history, with their own additions, and there is no network
-access. The **schema state** is compared, not the history; objects are matched strictly by name.
+access. The **schema state** is compared, not the history; objects are matched by name (a move to another schema under
+an unambiguous name is `ALTER ... SET SCHEMA`).
 
 ```mermaid
 sequenceDiagram

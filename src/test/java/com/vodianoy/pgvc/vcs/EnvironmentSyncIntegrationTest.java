@@ -1,6 +1,7 @@
 package com.vodianoy.pgvc.vcs;
 
 import com.vodianoy.pgvc.common.ApiException;
+import com.vodianoy.pgvc.diff.ChangeType;
 import com.vodianoy.pgvc.storage.CommitNode;
 import com.vodianoy.pgvc.support.TestDatabases;
 import com.vodianoy.pgvc.support.TestDatabases.Services;
@@ -116,6 +117,31 @@ class EnvironmentSyncIntegrationTest {
         assertThat(graph.environments()).extracting(GlobalGraph.EnvironmentHead::id, GlobalGraph.EnvironmentHead::head)
                 .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple(dev, c3.hash()),
                         org.assertj.core.groups.Tuple.tuple(prod, c4.hash()));
+    }
+
+    @Test
+    void aMovedTableComparesPushesAndIsRecognisedOnTheTargetAfterPush() throws Exception {
+        CommitNode baseline = s.vc.commitWorkingTree(dev, new CommitRequest("Baseline", "alice", null, null, null))
+                .commit();
+        s.vc.pushCommitsToEnvironment(dev, prod, baseline.hash());
+        CommitNode thing = execute(dev, "Thing", "CREATE TABLE sales.thing (id serial PRIMARY KEY, name text);");
+        s.vc.pushCommitsToEnvironment(dev, prod, thing.hash());
+        execute(dev, "Move thing", "ALTER TABLE sales.thing SET SCHEMA public;");
+
+        // dev and prod are different databases: the move must still be SET SCHEMA, not DROP + CREATE
+        EnvironmentComparison cmp = s.vc.compareEnvironments(dev, prod);
+        assertThat(cmp.schemaDiff().getUpSql()).contains("ALTER TABLE sales.thing SET SCHEMA public;")
+                .doesNotContain("DROP TABLE sales.thing", "CREATE TABLE public.thing",
+                        "ALTER SEQUENCE sales.thing_id_seq");
+
+        s.vc.pushCommitsToEnvironment(dev, prod, null);
+        // the pushed history carries the dev OIDs: a local move on the target must be recognised by name as well
+        sql(PROD_DB, "ALTER TABLE public.thing SET SCHEMA sales;");
+        WorkingTreeStatus wt = s.vc.getWorkingTreeStatus(prod);
+        assertThat(wt.diff().getUpSql()).contains("ALTER TABLE public.thing SET SCHEMA sales;")
+                .doesNotContain("DROP TABLE public.thing", "CREATE TABLE sales.thing",
+                        "ALTER SEQUENCE public.thing_id_seq");
+        assertThat(wt.diff().getChanges()).noneMatch(c -> c.getChangeType() == ChangeType.DELETED);
     }
 
     @Test
