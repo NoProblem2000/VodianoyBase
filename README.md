@@ -1,4 +1,4 @@
-# PgGitVisualizer (pg-git-vc)
+# VodianoyBase
 
 **Git-like version control for PostgreSQL schemas** — one executable jar with a GitKraken-style web UI.
 
@@ -8,12 +8,12 @@
 
 ## English
 
-PgGitVisualizer keeps the history of a PostgreSQL schema **inside the database itself** (schema `_pgvc`), shows it as
+VodianoyBase keeps the history of a PostgreSQL schema **inside the database itself** (schema `_pgvc`), shows it as
 a commit graph and moves changes between Dev, Stage, Prod and isolated customer sites.
 
 ### Why
 
-- **No Docker, single JAR** — `java -jar pg-git-vc-1.9.2.jar`, the UI is built in; nothing to install on the servers.
+- **No Docker, single JAR** — `java -jar VodianoyBase-1.9.3.jar`, the UI is built in; nothing to install on the servers.
 - **GitKraken-style graph** — commits of all environments in one graph, colored badges show where every database is.
 - **Captures changes from any IDE** — event triggers log the DDL of DBeaver / pgAdmin / DataGrip; a **Working Tree**
   node shows what is not committed yet, with ready UP / DOWN SQL.
@@ -35,9 +35,9 @@ Requirements: **Java 17+**, **PostgreSQL 11+**, a **SUPERUSER** once per databas
 the event triggers (afterwards an ordinary role is enough).
 
 ```bash
-# download pg-git-vc-1.9.2.jar from the Releases page, or build it:
-mvn clean package                        # tests + UI -> target/pg-git-vc-1.9.2.jar
-java -jar target/pg-git-vc-1.9.2.jar     # then open http://localhost:8765
+# download VodianoyBase-1.9.3.jar from the Releases page, or build it:
+mvn clean package                        # tests + UI -> target/VodianoyBase-1.9.3.jar
+java -jar target/VodianoyBase-1.9.3.jar     # then open http://localhost:8765
 ```
 
 1. **Environments → Add environment** (JDBC URL, user, password) → **Test connection** → **Save**.
@@ -65,12 +65,12 @@ real database run when `PGVC_TEST_JDBC_URL` is set. Options: `--server.port=…`
 
 ## Русский
 
-PgGitVisualizer хранит историю схемы PostgreSQL **в самой базе** (схема `_pgvc`), показывает её графом коммитов и
+VodianoyBase хранит историю схемы PostgreSQL **в самой базе** (схема `_pgvc`), показывает её графом коммитов и
 переносит изменения между Dev, Stage, Prod и изолированными площадками заказчиков.
 
 ### Преимущества
 
-- **Без Docker, один JAR** — `java -jar pg-git-vc-1.9.2.jar`, интерфейс встроен; на серверы ничего не ставится.
+- **Без Docker, один JAR** — `java -jar VodianoyBase-1.9.3.jar`, интерфейс встроен; на серверы ничего не ставится.
 - **Граф в стиле GitKraken** — коммиты всех окружений в одном графе, цветные бейджи показывают, где каждая база.
 - **Изменения из любой IDE** — event triggers записывают DDL из DBeaver / pgAdmin / DataGrip; узел **Working Tree**
   показывает незакоммиченное с готовыми UP / DOWN SQL.
@@ -92,9 +92,9 @@ PgGitVisualizer хранит историю схемы PostgreSQL **в само�
 triggers (дальше достаточно обычной роли).
 
 ```bash
-# скачайте pg-git-vc-1.9.2.jar со страницы Releases или соберите:
-mvn clean package                        # тесты + интерфейс -> target/pg-git-vc-1.9.2.jar
-java -jar target/pg-git-vc-1.9.2.jar     # затем откройте http://localhost:8765
+# скачайте VodianoyBase-1.9.3.jar со страницы Releases или соберите:
+mvn clean package                        # тесты + интерфейс -> target/VodianoyBase-1.9.3.jar
+java -jar target/VodianoyBase-1.9.3.jar     # затем откройте http://localhost:8765
 ```
 
 1. **Окружения → Добавить окружение** (JDBC URL, пользователь, пароль) → **Проверить подключение** → **Сохранить**.

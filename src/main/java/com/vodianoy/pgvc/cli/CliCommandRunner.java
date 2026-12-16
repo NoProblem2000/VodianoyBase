@@ -12,7 +12,7 @@ import java.util.Map;
 
 /**
  * CLI mode: active only when the jar is started with {@code --cli}. Then the web server is not started (see
- * {@link com.vodianoy.pgvc.PgGitVcApplication#main}), the command runs and its result becomes the process exit code.
+ * {@link com.vodianoy.pgvc.VodianoyBaseApplication#main}), the command runs and its result becomes the process exit code.
  */
 @Component
 @RequiredArgsConstructor

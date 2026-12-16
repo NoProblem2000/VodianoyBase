@@ -62,7 +62,7 @@ export function TopBar(p: Props) {
           <circle cx="21" cy="7" r="3" fill="#a78bfa" />
           <circle cx="11" cy="16" r="3" fill="#2dd4bf" />
         </svg>
-        <span className="text-[14px] font-semibold tracking-tight text-gray-100">PgGitVisualizer</span>
+        <span className="text-[14px] font-semibold tracking-tight text-gray-100">VodianoyBase</span>
       </div>
 
       <div className="flex items-center gap-1 rounded-md border border-kraken-line bg-kraken-bg pl-2">

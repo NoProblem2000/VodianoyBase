@@ -8,7 +8,7 @@ cd "$(cat /tmp/ui-demo-workdir)"
 fail=0
 run() { # name expected-exit-codes args...
   local name=$1 expected=$2; shift 2
-  java -jar pg-git-vc.jar --cli "$@" > "$out/$name.txt" 2>&1
+  java -jar VodianoyBase.jar --cli "$@" > "$out/$name.txt" 2>&1
   local code=$?
   echo "exit=$code" >> "$out/$name.txt"
   if [[ " $expected " != *" $code "* ]]; then

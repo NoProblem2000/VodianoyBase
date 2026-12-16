@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Starts the built pg-git-vc.jar, checks that the UI and the REST API are served, initializes _pgvc through the API.
+# Starts the built VodianoyBase.jar, checks that the UI and the REST API are served, initializes _pgvc through the API.
 set -euo pipefail
 workdir=$(mktemp -d)
-cp target/pg-git-vc-*.jar "$workdir/pg-git-vc.jar"
+cp target/VodianoyBase-*.jar "$workdir/VodianoyBase.jar"
 cd "$workdir"
-java -jar pg-git-vc.jar --server.port=18765 > app.log 2>&1 &
+java -jar VodianoyBase.jar --server.port=18765 > app.log 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null || true' EXIT
 

@@ -1,4 +1,4 @@
--- PgGitVisualizer: version-control metadata schema (_pgvc) for PostgreSQL 11+.
+-- VodianoyBase: version-control metadata schema (_pgvc) for PostgreSQL 11+.
 -- Idempotent: safe to run repeatedly. The DDL event triggers are installed only when run by a SUPERUSER.
 
 CREATE SCHEMA IF NOT EXISTS _pgvc;
@@ -112,7 +112,7 @@ REVOKE ALL ON FUNCTION _pgvc.fn_log_sql_drop() FROM PUBLIC;
 DO $pgvc_install$
 BEGIN
     IF NOT (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN
-        RAISE NOTICE 'PgGitVisualizer: % is not a superuser, DDL event triggers were not installed', current_user;
+        RAISE NOTICE 'VodianoyBase: % is not a superuser, DDL event triggers were not installed', current_user;
         RETURN;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_event_trigger WHERE evtname = 'pgvc_ddl_trigger') THEN
