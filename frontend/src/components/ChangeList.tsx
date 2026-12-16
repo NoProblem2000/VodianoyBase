@@ -31,6 +31,9 @@ interface Props {
   filteredText?: string;
   /** groups the changes by entity (tables of one name in every schema, their sequences, FKs, views) */
   grouped?: boolean;
+  /** controlled set of collapsed group keys (when omitted, ChangeList keeps its own state) */
+  collapsedGroups?: Set<string>;
+  onCollapsedGroupsChange?: (collapsed: Set<string>) => void;
   /** offers "Apply to database" for the quick fixes of the changes (working tree) */
   onQuickFix?: (fix: QuickFix) => void;
   /** object name of the quick fix that is running */
@@ -87,12 +90,19 @@ export function ChangeList({
   filter,
   filteredText,
   grouped = false,
+  collapsedGroups,
+  onCollapsedGroupsChange,
   onQuickFix,
   quickFixBusy,
 }: Props) {
   const { t, tn } = useI18n();
   const [open, setOpen] = useState<number | null>(null);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [collapsedLocal, setCollapsedLocal] = useState<Set<string>>(new Set());
+  const collapsed = collapsedGroups ?? collapsedLocal;
+  function setCollapsed(next: Set<string>) {
+    if (collapsedGroups !== undefined) onCollapsedGroupsChange?.(next);
+    else setCollapsedLocal(next);
+  }
   if (changes.length === 0) {
     return <p className="px-1 py-2 text-gray-500">{emptyText ?? t('workingTree.noChanges')}</p>;
   }

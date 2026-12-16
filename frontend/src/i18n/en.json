@@ -251,7 +251,9 @@
     "noneMatch": "No change matches the filter",
     "grouping": "Show changes as",
     "flatList": "📄 Flat List",
-    "groupByEntity": "🗂️ Group by Entity / Dependencies"
+    "groupByEntity": "🗂️ Group by Entity / Dependencies",
+    "collapseAllGroups": "Collapse all",
+    "expandAllGroups": "Expand all"
   },
   "commit": {
     "commit": "Commit",

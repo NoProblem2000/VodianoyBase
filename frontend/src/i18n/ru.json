@@ -251,7 +251,9 @@
     "noneMatch": "Ни одно изменение не подходит под фильтр",
     "grouping": "Вид списка изменений",
     "flatList": "📄 Плоский список (Flat List)",
-    "groupByEntity": "🗂️ Группировать по таблицам и связям (Group by Entity / Dependencies)"
+    "groupByEntity": "🗂️ Группировать по таблицам и связям (Group by Entity / Dependencies)",
+    "collapseAllGroups": "Свернуть всё",
+    "expandAllGroups": "Развернуть всё"
   },
   "commit": {
     "commit": "Коммит",
