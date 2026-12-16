@@ -16,6 +16,7 @@ import { api } from '../api/client';
 import type { ChangeItem, ChangeType, CommitResult, EnvironmentView, QuickFix, WorkingTreeStatus } from '../api/types';
 import { applyAlternatives, SafetyBadges, SafetyNotes, ZeroDowntimeButton } from './SafetyBadges';
 import { shortHash } from '../lib/format';
+import { groupChanges } from '../lib/changeGroups';
 import { loadSetting, saveSetting } from '../lib/storage';
 import { ChangeBadge } from './Badges';
 import { ChangeList, QuickFixBlock } from './ChangeList';
@@ -75,6 +76,7 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // grouped by entity by default (tables of one name in every schema with their sequences, FKs, views)
   const [grouped, setGrouped] = useState(() => loadSetting(GROUPING_KEY, 'grouped') !== 'flat');
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [fixing, setFixing] = useState<string | null>(null);
 
   useEffect(() => {
@@ -114,6 +116,20 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
   const filtering = types.size > 0 || !!needle;
   const shownIndexes = diff.changes.map((c, i) => (filter(c) ? i : -1)).filter((i) => i >= 0);
   const allShownSelected = shownIndexes.length > 0 && shownIndexes.every((i) => selected.has(i));
+  const shownSet = new Set(shownIndexes);
+  const collapsibleGroupKeys = grouped
+    ? groupChanges(diff.changes)
+        .filter((g) => g.indexes.filter((i) => shownSet.has(i)).length > 1)
+        .map((g) => g.key)
+    : [];
+  const allGroupsCollapsed = collapsibleGroupKeys.length > 0
+    && collapsibleGroupKeys.every((key) => collapsedGroups.has(key));
+
+  function toggleAllGroups() {
+    const next = new Set(collapsedGroups);
+    collapsibleGroupKeys.forEach((key) => (allGroupsCollapsed ? next.delete(key) : next.add(key)));
+    setCollapsedGroups(next);
+  }
 
   function toggle(i: number) {
     const next = new Set(selected);
@@ -360,6 +376,19 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
                   <FolderTree size={12} />
                 </button>
               </div>
+              {grouped && collapsibleGroupKeys.length > 0 && (
+                <button
+                  type="button"
+                  className="flex items-center gap-1 rounded-md border border-kraken-line px-1.5 py-0.5 text-[11px] text-gray-400 hover:bg-kraken-hover hover:text-gray-100"
+                  onClick={toggleAllGroups}
+                  title={allGroupsCollapsed ? t('workingTree.expandAllGroups') : t('workingTree.collapseAllGroups')}
+                  aria-label={allGroupsCollapsed ? t('workingTree.expandAllGroups') : t('workingTree.collapseAllGroups')}
+                  data-testid="toggle-all-groups"
+                >
+                  {allGroupsCollapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+                  {allGroupsCollapsed ? t('workingTree.expandAllGroups') : t('workingTree.collapseAllGroups')}
+                </button>
+              )}
               <div className="flex items-center gap-1" role="group" aria-label={t('workingTree.typeFilter')}>
                 {CHANGE_TYPES.filter((type) => typeCounts.has(type)).map((type) => (
                   <button
@@ -393,6 +422,8 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
                 onSelectMany={selectMany}
                 filter={filter}
                 grouped={grouped}
+                collapsedGroups={collapsedGroups}
+                onCollapsedGroupsChange={setCollapsedGroups}
                 onQuickFix={(f) => void applyQuickFix(f)}
                 quickFixBusy={fixing}
               />
