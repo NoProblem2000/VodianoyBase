@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { splitSqlLines } from '../lib/lineDiff';
 
 /** "-- pgvc:step" separates the steps of a script; a copied script runs as one, so the markers are left out. */
 export function withoutStepMarkers(sql: string): string {
@@ -87,15 +88,22 @@ export function CodeBlock({
   tone = 'plain',
   actions,
   testId,
+  changedLines,
+  changedTone,
 }: {
   title: ReactNode;
   sql: string | null | undefined;
   tone?: Tone;
   actions?: ReactNode;
   testId?: string;
+  /** per-line flags from diffLineHighlights: changed lines are tinted */
+  changedLines?: boolean[];
+  changedTone?: 'added' | 'removed';
 }) {
   const style = TONES[tone];
   const text = sql && sql.trim() ? sql : null;
+  const lines = changedLines && text ? splitSqlLines(text) : null;
+  const marks = lines && changedLines && lines.length === changedLines.length ? changedLines : null;
   return (
     <div data-testid={testId}>
       <div className="mb-0.5 flex items-center gap-2">
@@ -103,7 +111,21 @@ export function CodeBlock({
         {actions}
         {text && <CopyButton text={text} />}
       </div>
-      <pre className={`overflow-auto rounded border bg-kraken-bg p-2 font-mono text-[11.5px] ${style.border} ${style.code}`}>{text ?? '—'}</pre>
+      <pre className={`overflow-auto rounded border bg-kraken-bg p-2 font-mono text-[11.5px] ${style.border} ${style.code}`}>
+        {marks && lines
+          ? lines.map((line, i) => (
+              <span
+                key={i}
+                className={`block w-max min-w-full whitespace-pre ${
+                  marks[i] ? (changedTone === 'removed' ? 'sql-diff-removed' : 'sql-diff-added') : ''
+                }`}
+                data-diff-line={marks[i] ? (changedTone ?? 'added') : undefined}
+              >
+                {line || '\u00a0'}
+              </span>
+            ))
+          : (text ?? '—')}
+      </pre>
     </div>
   );
 }
