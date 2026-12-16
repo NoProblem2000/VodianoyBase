@@ -48,7 +48,9 @@ import static com.vodianoy.pgvc.util.SqlIdentifiers.qualifiedKey;
  * column that keeps its attnum, but changes its name becomes {@code ALTER ... RENAME}. Identities are only compared
  * when both snapshots come from the same database. When they are not comparable (another environment, a snapshot
  * recorded in another environment), a table / view / sequence that changed its schema is still recognised as a move
- * by its unambiguous unqualified name and becomes {@code ALTER ... SET SCHEMA} instead of DROP + CREATE.
+ * by its unambiguous unqualified name and becomes {@code ALTER ... SET SCHEMA} instead of DROP + CREATE. For
+ * sequences the unqualified name is used as a fallback even inside one database, because a migration can recreate a
+ * sequence in the new schema (new OID); several same-named sequences are disambiguated by their owner.
  *
  * <p>Statements are emitted in a dependency-safe order: views that read changed columns are dropped first
  * ({@code DROP VIEW IF EXISTS}) and recreated last ({@code CREATE OR REPLACE VIEW}); partitioned parents are created
@@ -312,12 +314,13 @@ public class SchemaDiffEngine {
             return true;
         }
 
-        /** A move across schemas keeps sequence ownership: the same table (by simple name) and the same column. */
+        /**
+         * A move across schemas normally keeps sequence ownership, but a migration may release or attach it in the
+         * same step. The sequence name identifies it; only two owned sequences with different owners are not paired
+         * by name.
+         */
         private static boolean compatibleSequenceMove(SequenceModel a, SequenceModel b) {
-            if ((a.getOwnedByTable() == null) != (b.getOwnedByTable() == null)) {
-                return false;
-            }
-            if (a.getOwnedByTable() == null) {
+            if (a.getOwnedByTable() == null || b.getOwnedByTable() == null) {
                 return true;
             }
             return simpleName(a.getOwnedByTable()).equals(simpleName(b.getOwnedByTable()))
@@ -1475,7 +1478,7 @@ public class SchemaDiffEngine {
         private void diffSequences() {
             Matching<SequenceModel> sm = Matching.of(sorted(from.getSequences()), sorted(to.getSequences()),
                     SequenceModel::getOid, SequenceModel::getQualifiedName, sameDb, SequenceModel::getName,
-                    Run::compatibleSequenceMove);
+                    Run::compatibleSequenceMove, true);
             for (SequenceModel s : sm.removed) {
                 ChangeItem item = item(ChangeType.DELETED, ObjectType.SEQUENCE, s.getQualifiedName(), tx.t("sequence.dropped"),
                         pairKey("sequence", id(s.getOid()), null));

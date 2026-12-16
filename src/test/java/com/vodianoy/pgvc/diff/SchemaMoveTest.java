@@ -47,6 +47,11 @@ class SchemaMoveTest {
                 .incrementBy(1).minValue(1).maxValue(2147483647).cacheSize(1).build();
     }
 
+    private static SequenceModel ownedSequence(long oid, String schema, String name, String ownerTable,
+                                               String ownerColumn) {
+        return sequence(oid, schema, name).toBuilder().ownedByTable(ownerTable).ownedByColumn(ownerColumn).build();
+    }
+
     private static ViewModel view(long oid, String schema, String name) {
         return ViewModel.builder().oid(oid).schemaName(schema).name(name).definition("SELECT 1 AS x")
                 .populated(true).build();
@@ -95,6 +100,43 @@ class SchemaMoveTest {
         assertThat(r.getChanges()).noneMatch(c -> c.getObjectType() == ObjectType.SEQUENCE);
         assertThat(r.getChanges()).noneMatch(c -> c.getChangeType() == ChangeType.DELETED
                 || (c.getChangeType() == ChangeType.ADDED && c.getObjectType() == ObjectType.TABLE));
+    }
+
+    @Test
+    void recreatedOwnedSequenceInAnotherSchemaFollowsItsMovedTable() {
+        // A migration script recreated the sequence (new OID) instead of moving it with the table. The table move
+        // carries it in the generated UP SQL; the sequence must not become DROP + CREATE in the change list.
+        List<String> schemas = List.of("mdc", "scada");
+        TableModel headTable = movedTable(100, "scada", "scada");
+        TableModel liveTable = movedTable(100, "mdc", "mdc");
+        DatabaseSnapshot head = tableSnapshot("7:16384@dev", schemas, headTable, serial(500, headTable));
+        DatabaseSnapshot live = tableSnapshot("7:16384@dev", schemas, liveTable, serial(501, liveTable));
+
+        SchemaDiffResult r = engine.diff(head, live);
+
+        assertThat(r.getUpSql()).contains("ALTER TABLE scada.thing SET SCHEMA mdc;")
+                .doesNotContain("DROP TABLE", "CREATE TABLE", "DROP SEQUENCE", "CREATE SEQUENCE", "ALTER SEQUENCE");
+        assertThat(r.getDownSql()).contains("ALTER TABLE mdc.thing SET SCHEMA scada;")
+                .doesNotContain("DROP SEQUENCE", "CREATE SEQUENCE", "ALTER SEQUENCE");
+        assertThat(r.getChanges()).noneMatch(c -> c.getObjectType() == ObjectType.SEQUENCE);
+    }
+
+    @Test
+    void recreatedUnownedSequenceInAnotherSchemaIsTreatedAsMove() {
+        List<String> schemas = List.of("mdc", "scada");
+        DatabaseSnapshot head = snapshot("7:16384@dev", schemas, List.of(), List.of(sequence(500, "scada", "s")),
+                List.of());
+        DatabaseSnapshot live = snapshot("7:16384@dev", schemas, List.of(), List.of(sequence(501, "mdc", "s")),
+                List.of());
+
+        SchemaDiffResult r = engine.diff(head, live);
+
+        assertThat(r.getUpSql()).contains("ALTER SEQUENCE scada.s SET SCHEMA mdc;")
+                .doesNotContain("DROP SEQUENCE", "CREATE SEQUENCE");
+        assertThat(r.getChanges()).anyMatch(c -> c.getChangeType() == ChangeType.RENAMED
+                && c.getObjectType() == ObjectType.SEQUENCE && "mdc.s".equals(c.getObjectName()));
+        assertThat(r.getChanges()).noneMatch(c -> c.getObjectType() == ObjectType.SEQUENCE
+                && c.getChangeType() == ChangeType.DELETED);
     }
 
     // ------------------------------------------------------------------ comparison by name
@@ -200,5 +242,43 @@ class SchemaMoveTest {
         assertThat(r.getUpSql()).contains("ALTER SEQUENCE scada.s SET SCHEMA mdc;")
                 .doesNotContain("DROP SEQUENCE", "CREATE SEQUENCE");
         assertThat(r.getDownSql()).contains("ALTER SEQUENCE mdc.s SET SCHEMA scada;");
+    }
+
+    @Test
+    void sequenceMoveIsRecognisedWhenOwnershipMetadataDiffers() {
+        List<String> schemas = List.of("mdc", "scada");
+        SequenceModel owned = ownedSequence(200, "scada", "s", "scada.thing", "id");
+        SequenceModel unowned = sequence(100, "mdc", "s");
+        DatabaseSnapshot prod = snapshot("9:2@prod", schemas, List.of(), List.of(owned), List.of());
+        DatabaseSnapshot dev = snapshot("7:1@dev", schemas, List.of(), List.of(unowned), List.of());
+
+        SchemaDiffResult r = engine.diffAcrossEnvironments(prod, dev);
+
+        assertThat(r.getUpSql()).contains("ALTER SEQUENCE scada.s SET SCHEMA mdc;")
+                .doesNotContain("DROP SEQUENCE", "CREATE SEQUENCE");
+        assertThat(r.getDownSql()).contains("ALTER SEQUENCE mdc.s SET SCHEMA scada;");
+        assertThat(r.getChanges()).anyMatch(c -> c.getChangeType() == ChangeType.RENAMED
+                && c.getObjectType() == ObjectType.SEQUENCE && "mdc.s".equals(c.getObjectName()));
+    }
+
+    @Test
+    void ambiguouslyNamedSequencesArePairedByTheirOwner() {
+        List<String> schemas = List.of("a", "b", "c", "d");
+        DatabaseSnapshot prod = snapshot("9:2@prod", schemas, List.of(),
+                List.of(ownedSequence(200, "a", "s", "a.t1", "id"),
+                        ownedSequence(201, "b", "s", "b.t2", "id")),
+                List.of());
+        DatabaseSnapshot dev = snapshot("7:1@dev", schemas, List.of(),
+                List.of(ownedSequence(100, "c", "s", "c.t1", "id"),
+                        ownedSequence(101, "d", "s", "d.t2", "id")),
+                List.of());
+
+        SchemaDiffResult r = engine.diffAcrossEnvironments(prod, dev);
+
+        assertThat(r.getUpSql()).contains("ALTER SEQUENCE a.s SET SCHEMA c;", "ALTER SEQUENCE b.s SET SCHEMA d;")
+                .doesNotContain("DROP SEQUENCE", "CREATE SEQUENCE");
+        assertThat(r.getChanges()).filteredOn(c -> c.getObjectType() == ObjectType.SEQUENCE)
+                .extracting(ChangeItem::getChangeType)
+                .doesNotContain(ChangeType.DELETED, ChangeType.ADDED);
     }
 }
