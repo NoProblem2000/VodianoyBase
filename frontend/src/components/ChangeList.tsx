@@ -3,6 +3,7 @@ import { ChevronRight, Package, Play, Undo2, Wrench } from 'lucide-react';
 import type { ChangeItem, ChangeType, QuickFix } from '../api/types';
 import { groupChanges, type ChangeGroup } from '../lib/changeGroups';
 import { CHANGE_CLASSES } from '../lib/changes';
+import { diffLineHighlights } from '../lib/lineDiff';
 import { useI18n } from '../i18n';
 import { ChangeBadge } from './Badges';
 import { CodeBlock } from './CodeBlock';
@@ -37,6 +38,21 @@ interface Props {
 }
 
 const TYPE_ORDER: ChangeType[] = ['ADDED', 'MODIFIED', 'RENAMED', 'DELETED'];
+
+/**
+ * A changed function / procedure is shown as two CREATE OR REPLACE statements (UP = new, DOWN = old). Highlight the
+ * lines that actually differ between them; for other objects UP and DOWN are different operations and are not diffed.
+ */
+function functionSqlDiff(c: ChangeItem): { oldChanged: boolean[]; newChanged: boolean[] } | null {
+  if (c.changeType !== 'MODIFIED' || (c.objectType !== 'FUNCTION' && c.objectType !== 'PROCEDURE')) {
+    return null;
+  }
+  if (!c.upSql || !c.downSql
+    || !/CREATE\s+OR\s+REPLACE/i.test(c.upSql) || !/CREATE\s+OR\s+REPLACE/i.test(c.downSql)) {
+    return null;
+  }
+  return diffLineHighlights(c.downSql, c.upSql);
+}
 
 /** A checkbox that shows "some selected" (indeterminate). */
 function GroupCheckbox({ state, onChange, label }: { state: 'all' | 'some' | 'none'; onChange: () => void; label: string }) {
@@ -91,6 +107,7 @@ export function ChangeList({
     const hasBadges = !!c.dataLoss || !!c.safety || !!c.quickFixes?.length || hasPattern;
     // a warning explained by a quick fix is shown once, in the quick fix block
     const warnings = (c.warnings ?? []).filter((w) => !c.quickFixes?.some((f) => f.message === w));
+    const sqlDiff = expandable && open === i ? functionSqlDiff(c) : null;
     return (
       <li key={`${c.objectType}-${c.objectName}-${c.changeType}-${i}`} className={nested ? 'pl-5' : ''} data-change-index={i}>
         <div className="group flex items-start">
@@ -174,11 +191,26 @@ export function ChangeList({
             {c.quickFixes?.map((fix) => (
               <QuickFixBlock key={`${fix.kind}-${fix.objectName}`} fix={fix} onApply={onQuickFix} busy={quickFixBusy === fix.objectName} />
             ))}
-            <CodeBlock title={t('common.up')} sql={c.upSql} testId="sql-up" />
+            {sqlDiff && (
+              <p className="text-[11px] text-gray-500" data-testid="sql-diff-hint">{t('common.diffHint')}</p>
+            )}
+            <CodeBlock
+              title={t('common.up')}
+              sql={c.upSql}
+              testId="sql-up"
+              changedLines={sqlDiff?.newChanged}
+              changedTone="added"
+            />
             {c.safety?.zeroDowntimeAlternativeSql && (
               <CodeBlock title={t('safety.patternUp')} sql={c.safety.zeroDowntimeAlternativeSql} tone="pattern" testId="sql-up-pattern" />
             )}
-            <CodeBlock title={t('common.down')} sql={c.downSql} testId="sql-down" />
+            <CodeBlock
+              title={t('common.down')}
+              sql={c.downSql}
+              testId="sql-down"
+              changedLines={sqlDiff?.oldChanged}
+              changedTone="removed"
+            />
             {c.zeroDowntimeDownSql && (
               <CodeBlock title={t('safety.patternDown')} sql={c.zeroDowntimeDownSql} tone="pattern" testId="sql-down-pattern" />
             )}
