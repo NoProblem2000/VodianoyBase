@@ -19,16 +19,51 @@ const PARTITION_OF = new RegExp(String.raw`\bPARTITION\s+OF\s+(${QNAME})`, 'i');
 const ATTACH = new RegExp(String.raw`^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(${QNAME})\s+(?:ATTACH|DETACH)\s+PARTITION\b`, 'im');
 const RELATIONS = new RegExp(String.raw`\b(?:FROM|JOIN)\s+(?:ONLY\s+)?(${QNAME})`, 'gi');
 
-/** Last part of a (possibly quoted) qualified name: scada."Mnemo" -> Mnemo, public.t -> t. */
-export function baseName(qualified: string): string {
-  const parts: string[] = [];
-  const re = new RegExp(IDENT, 'g');
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(qualified)) !== null) {
-    const p = m[0];
-    parts.push(p.startsWith('"') ? p.slice(1, -1).replace(/""/g, '"') : p.toLowerCase());
+/**
+ * Last part of a qualified name: scada."Mnemo" -> Mnemo, public.t -> t, integration.1c_integration ->
+ * 1c_integration. Parsing is done on the dot separators, not by looking for an identifier pattern inside the string:
+ * an unquoted identifier with a digit first (1c_integration) must not be cut down to c_integration.
+ *
+ * @param foldCase lower-case unquoted parts (SQL references); raw object names from the API keep their case
+ */
+export function baseName(qualified: string, foldCase = true): string {
+  let last = '';
+  let current = '';
+  let quotedPart = false;
+  let inQuotes = false;
+  for (let i = 0; i < qualified.length; i++) {
+    const ch = qualified[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (qualified[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+      quotedPart = true;
+    } else if (ch === '.') {
+      last = namePart(current, quotedPart, foldCase);
+      current = '';
+      quotedPart = false;
+    } else {
+      current += ch;
+    }
   }
-  return parts.length ? parts[parts.length - 1] : qualified;
+  return namePart(current, quotedPart, foldCase) || last || qualified;
+}
+
+function namePart(raw: string, quoted: boolean, foldCase: boolean): string {
+  if (quoted) {
+    return raw;
+  }
+  const trimmed = raw.trim();
+  return foldCase ? trimmed.toLowerCase() : trimmed;
 }
 
 /** Schema of an object name schema.object[.part] (the first part). */
@@ -87,7 +122,7 @@ export function groupChanges(changes: ChangeItem[]): ChangeGroup[] {
       }
     }
     const table = tableOf(c);
-    if (table) bases.add(baseName(table));
+    if (table) bases.add(baseName(table, false));
   }
   const baseList = [...bases];
 
@@ -98,15 +133,15 @@ export function groupChanges(changes: ChangeItem[]): ChangeGroup[] {
       // a foreign key of another table belongs to the table it references
       const refs = referenced(sql, REFERENCES).filter((r) => bases.has(r));
       const own = tableOf(c);
-      if (c.objectType === 'CONSTRAINT' && refs.length > 0 && (!own || !refs.includes(baseName(own)))) return refs[0];
+      if (c.objectType === 'CONSTRAINT' && refs.length > 0 && (!own || !refs.includes(baseName(own, false)))) return refs[0];
     }
     if (c.objectType === 'PARTITION' && parentOf.has(c.objectName)) return parentOf.get(c.objectName)!;
     const table = tableOf(c);
     if (table) {
       const parent = parentOf.get(table);
-      return parent ?? baseName(table);
+      return parent ?? baseName(table, false);
     }
-    const own = baseName(c.rootName ?? c.objectName);
+    const own = baseName(c.rootName ?? c.objectName, false);
     if (c.objectType === 'SEQUENCE') {
       const found = bases.has(own) ? own : containedBase(own, baseList);
       if (found) return found;
