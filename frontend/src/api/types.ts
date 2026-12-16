@@ -135,7 +135,7 @@ export interface ChangeItem {
   /** top-level object the change belongs to (a column belongs to its table) */
   rootType?: ObjectType;
   rootName?: string;
-  /** for a sequence: the table that owns it or whose column DEFAULT references it (groups it with that table) */
+  /** for a sequence: its owner or the table whose column DEFAULT references it; for a partition: its parent table */
   relatedTable?: string;
   details: string;
   upSql: string;

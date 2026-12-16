@@ -382,4 +382,31 @@ class SchemaMoveTest {
                 && c.getChangeType() == ChangeType.ADDED
                 && "mdc.counter_types".equals(c.getRelatedTable()));
     }
+
+    @Test
+    void partitionsAreLinkedToTheirParentTableForGrouping() {
+        List<String> schemas = List.of("mdc", "public");
+        TableModel prodParent = table(100, "public", "using_calculated_value", col(1, "id", "integer", null));
+        TableModel prodPartition = table(200, "public", "using_calculated_value_2023_01",
+                col(1, "id", "integer", null));
+        prodPartition.setParentTable("public.using_calculated_value");
+        prodPartition.setPartitionBoundExpr("FOR VALUES FROM ('2023-01-01') TO ('2024-01-01')");
+        TableModel devParent = table(300, "mdc", "using_calculated_value", col(1, "id", "integer", null));
+        TableModel devPartition = table(400, "mdc", "using_calculated_value_2023_01",
+                col(1, "id", "integer", null));
+        devPartition.setParentTable("mdc.using_calculated_value");
+        devPartition.setPartitionBoundExpr("FOR VALUES FROM ('2023-01-01') TO ('2024-01-01')");
+        DatabaseSnapshot prod = snapshot("9:2@prod", schemas, List.of(prodParent, prodPartition), List.of(), List.of());
+        DatabaseSnapshot dev = snapshot("7:1@dev", schemas, List.of(devParent, devPartition), List.of(), List.of());
+
+        SchemaDiffResult r = engine.diffAcrossEnvironments(prod, dev);
+
+        assertThat(r.getChanges()).anyMatch(c -> c.getObjectType() == ObjectType.PARTITION
+                && c.getChangeType() == ChangeType.RENAMED
+                && "mdc.using_calculated_value_2023_01".equals(c.getObjectName())
+                && "mdc.using_calculated_value".equals(c.getRelatedTable()));
+        assertThat(r.getChanges()).anyMatch(c -> c.getObjectType() == ObjectType.TABLE
+                && c.getChangeType() == ChangeType.RENAMED
+                && "mdc.using_calculated_value".equals(c.getObjectName()));
+    }
 }

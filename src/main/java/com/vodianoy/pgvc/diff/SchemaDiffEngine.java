@@ -357,6 +357,8 @@ public class SchemaDiffEngine {
         private final Map<String, String> sequenceMapping = new HashMap<>();
         /** sequence key (from or to snapshot) -> table it belongs to; used for grouping in the UI. */
         private final Map<String, String> sequenceTables = new HashMap<>();
+        /** partition key (from or to snapshot) -> parent table key; used for grouping in the UI. */
+        private final Map<String, String> partitionParents = new HashMap<>();
 
         private Matching<TableModel> tables;
         private Matching<ViewModel> views;
@@ -412,6 +414,7 @@ public class SchemaDiffEngine {
                 sequenceMapping.put(p.from().getQualifiedName(), p.to().getQualifiedName());
             }
             indexSequenceTables();
+            indexPartitionParents();
 
             planRecreations();
 
@@ -423,6 +426,7 @@ public class SchemaDiffEngine {
             diffViews();
             diffSequences();
             linkSequencesToTables();
+            linkPartitionsToParents();
         }
 
         /**
@@ -484,6 +488,39 @@ public class SchemaDiffEngine {
                         item.setRelatedTable(related);
                     }
                 }
+            }
+        }
+
+        private void indexPartitionParents() {
+            indexPartitionParents(from);
+            indexPartitionParents(to);
+        }
+
+        private void indexPartitionParents(DatabaseSnapshot snapshot) {
+            if (snapshot == null || snapshot.getTables() == null) {
+                return;
+            }
+            for (TableModel table : snapshot.getTables().values()) {
+                if (table.isPartition() && table.getParentTable() != null) {
+                    partitionParents.putIfAbsent(table.getQualifiedName(), table.getParentTable());
+                }
+            }
+        }
+
+        private void linkPartitionsToParents() {
+            for (ChangeItem item : items) {
+                if (item.getObjectType() != ObjectType.PARTITION || item.getRelatedTable() != null) {
+                    continue;
+                }
+                String parent = partitionParents.get(item.getObjectName());
+                if (parent == null) {
+                    continue;
+                }
+                String mapped = relationMapping.get(parent);
+                if (mapped != null && !mapped.startsWith(DROPPED)) {
+                    parent = mapped;
+                }
+                item.setRelatedTable(parent);
             }
         }
 

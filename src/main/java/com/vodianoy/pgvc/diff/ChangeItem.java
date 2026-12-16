@@ -41,8 +41,9 @@ public class ChangeItem {
     private String rootName;
 
     /**
-     * The table a sequence belongs to: its owner ({@code OWNED BY}) or the table whose column DEFAULT references it.
-     * The UI groups the sequence together with that table; null for other objects and standalone sequences.
+     * The table a sequence or partition belongs to: for a sequence its owner ({@code OWNED BY}) or the table whose
+     * column DEFAULT references it; for a partition its parent table. The UI groups the object with that table; null
+     * for other objects and standalone sequences.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private String relatedTable;

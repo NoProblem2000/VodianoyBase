@@ -113,11 +113,17 @@ export function groupChanges(changes: ChangeItem[]): ChangeGroup[] {
   const parentOf = new Map<string, string>();
   for (const c of changes) {
     if (c.objectType === 'PARTITION') {
-      const sql = `${c.upSql ?? ''}\n${c.downSql ?? ''}`;
-      const m = PARTITION_OF.exec(sql) ?? ATTACH.exec(sql);
-      if (m) {
-        parentOf.set(c.objectName, baseName(m[1]));
-        bases.add(baseName(m[1]));
+      let parent: string | null = c.relatedTable ? baseName(c.relatedTable, false) : null;
+      if (!parent) {
+        const sql = `${c.upSql ?? ''}\n${c.downSql ?? ''}`;
+        const m = PARTITION_OF.exec(sql) ?? ATTACH.exec(sql);
+        if (m) {
+          parent = baseName(m[1]);
+        }
+      }
+      if (parent) {
+        parentOf.set(c.objectName, parent);
+        bases.add(parent);
         continue;
       }
     }
