@@ -1,6 +1,8 @@
 package com.vodianoy.pgvc.diff;
 
 import com.vodianoy.pgvc.model.schema.ColumnModel;
+import com.vodianoy.pgvc.model.schema.ConstraintModel;
+import com.vodianoy.pgvc.model.schema.ConstraintType;
 import com.vodianoy.pgvc.model.schema.DatabaseSnapshot;
 import com.vodianoy.pgvc.model.schema.SequenceModel;
 import com.vodianoy.pgvc.model.schema.TableModel;
@@ -34,6 +36,21 @@ class SchemaMoveTest {
             cols.put(c.getName(), c);
         }
         return TableModel.builder().oid(oid).schemaName(schema).name(name).columns(cols).build();
+    }
+
+    private static ConstraintModel foreignKey(long oid, String name, String column, String referencedTable,
+                                              String suffix) {
+        return ConstraintModel.builder().oid(oid).name(name).type(ConstraintType.FOREIGN_KEY)
+                .definition("FOREIGN KEY (" + column + ") REFERENCES " + referencedTable + "(id)" + suffix)
+                .columns(List.of(column)).referencedTable(referencedTable).referencedColumns(List.of("id")).build();
+    }
+
+    private static TableModel referencing(long oid, String parent, String suffix) {
+        TableModel child = table(oid, "mdc", "child", col(1, "id", "integer", null),
+                col(2, "parent_id", "integer", null));
+        child.getConstraints().put("child_parent_fk",
+                foreignKey(oid + 1000, "child_parent_fk", "parent_id", parent, suffix));
+        return child;
     }
 
     private static SequenceModel serial(long oid, TableModel owner) {
@@ -91,13 +108,14 @@ class SchemaMoveTest {
         SchemaDiffResult r = engine.diff(head, live);
 
         assertThat(r.getUpSql()).contains("ALTER TABLE scada.thing SET SCHEMA mdc;")
-                .doesNotContain("DROP TABLE", "CREATE TABLE", "ALTER SEQUENCE");
+                .doesNotContain("DROP TABLE", "CREATE TABLE", "ALTER SEQUENCE", "SET DEFAULT");
         assertThat(r.getDownSql()).contains("ALTER TABLE mdc.thing SET SCHEMA scada;")
                 .doesNotContain("DROP TABLE", "CREATE TABLE", "ALTER SEQUENCE");
         assertThat(r.getChanges()).anyMatch(c -> c.getChangeType() == ChangeType.RENAMED
                 && c.getObjectType() == ObjectType.TABLE && "mdc.thing".equals(c.getObjectName()));
         // the sequence travels with its owning table: it is not a separate drop/create or SET SCHEMA change
         assertThat(r.getChanges()).noneMatch(c -> c.getObjectType() == ObjectType.SEQUENCE);
+        assertThat(r.getChanges()).noneMatch(c -> c.getObjectType() == ObjectType.COLUMN);
         assertThat(r.getChanges()).noneMatch(c -> c.getChangeType() == ChangeType.DELETED
                 || (c.getChangeType() == ChangeType.ADDED && c.getObjectType() == ObjectType.TABLE));
     }
@@ -153,7 +171,7 @@ class SchemaMoveTest {
         SchemaDiffResult r = engine.diffAcrossEnvironments(prod, dev);
 
         assertThat(r.getUpSql()).contains("ALTER TABLE scada.thing SET SCHEMA mdc;")
-                .doesNotContain("DROP TABLE", "CREATE TABLE", "ALTER SEQUENCE");
+                .doesNotContain("DROP TABLE", "CREATE TABLE", "ALTER SEQUENCE", "SET DEFAULT");
         assertThat(r.getDownSql()).contains("ALTER TABLE mdc.thing SET SCHEMA scada;")
                 .doesNotContain("DROP TABLE", "CREATE TABLE", "ALTER SEQUENCE");
         assertThat(r.getChanges()).anyMatch(c -> c.getChangeType() == ChangeType.RENAMED
@@ -178,6 +196,45 @@ class SchemaMoveTest {
         assertThat(r.getDownSql()).contains("ALTER TABLE mdc.thing SET SCHEMA scada;");
         assertThat(r.getChanges()).anyMatch(c -> c.getChangeType() == ChangeType.RENAMED
                 && c.getObjectType() == ObjectType.TABLE && "mdc.thing".equals(c.getObjectName()));
+    }
+
+    @Test
+    void foreignKeysReferencingAMovedTableAreNotReportedAsChanges() {
+        List<String> schemas = List.of("mdc", "scada");
+        TableModel prodParent = table(100, "scada", "parent", col(1, "id", "integer", null));
+        TableModel devParent = table(300, "mdc", "parent", col(1, "id", "integer", null));
+        DatabaseSnapshot prod = snapshot("9:2@prod", schemas,
+                List.of(prodParent, referencing(200, "scada.parent", "")), List.of(), List.of());
+        DatabaseSnapshot dev = snapshot("7:1@dev", schemas,
+                List.of(devParent, referencing(400, "mdc.parent", "")), List.of(), List.of());
+
+        SchemaDiffResult r = engine.diffAcrossEnvironments(prod, dev);
+
+        assertThat(r.getUpSql()).contains("ALTER TABLE scada.parent SET SCHEMA mdc;")
+                .doesNotContain("DROP CONSTRAINT", "ADD CONSTRAINT", "DROP TABLE", "CREATE TABLE");
+        assertThat(r.getChanges()).anyMatch(c -> c.getChangeType() == ChangeType.RENAMED
+                && c.getObjectType() == ObjectType.TABLE && "mdc.parent".equals(c.getObjectName()));
+        assertThat(r.getChanges()).noneMatch(c -> c.getObjectType() == ObjectType.CONSTRAINT);
+    }
+
+    @Test
+    void aForeignKeyThatReallyChangedIsStillReported() {
+        List<String> schemas = List.of("mdc", "scada");
+        TableModel prodParent = table(100, "scada", "parent", col(1, "id", "integer", null));
+        TableModel devParent = table(300, "mdc", "parent", col(1, "id", "integer", null));
+        DatabaseSnapshot prod = snapshot("9:2@prod", schemas,
+                List.of(prodParent, referencing(200, "scada.parent", "")), List.of(), List.of());
+        DatabaseSnapshot dev = snapshot("7:1@dev", schemas,
+                List.of(devParent, referencing(400, "mdc.parent", " ON DELETE CASCADE")), List.of(), List.of());
+
+        SchemaDiffResult r = engine.diffAcrossEnvironments(prod, dev);
+
+        assertThat(r.getUpSql()).contains("ALTER TABLE scada.parent SET SCHEMA mdc;")
+                .contains("ALTER TABLE mdc.child DROP CONSTRAINT child_parent_fk;")
+                .contains("ALTER TABLE mdc.child ADD CONSTRAINT child_parent_fk FOREIGN KEY (parent_id)"
+                        + " REFERENCES mdc.parent(id) ON DELETE CASCADE;");
+        assertThat(r.getChanges()).anyMatch(c -> c.getObjectType() == ObjectType.CONSTRAINT
+                && c.getChangeType() == ChangeType.MODIFIED);
     }
 
     @Test

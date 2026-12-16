@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -276,6 +277,14 @@ public class SchemaDiffEngine {
         private static final List<String> FUNCTION_DEFAULT_GRANTS = List.of("PUBLIC=EXECUTE");
 
         private static final String DROPPED = "\u0000dropped:";
+        /** The referenced relation in a FK definition; its schema changes when the referenced table is moved. */
+        private static final Pattern REFERENCES_TARGET = Pattern.compile(
+                "(REFERENCES\\s+(?:ONLY\\s+)?)(?:\"(?:[^\"]|\"\")+\"|[A-Za-z_][A-Za-z0-9_$]*)"
+                        + "(?:\\s*\\.\\s*(?:\"(?:[^\"]|\"\")+\"|[A-Za-z_][A-Za-z0-9_$]*))?",
+                Pattern.CASE_INSENSITIVE);
+        /** nextval('schema.sequence'::regclass) in a column DEFAULT. */
+        private static final Pattern NEXTVAL_DEFAULT = Pattern.compile(
+                "nextval\\('((?:[^']|'')+)'(?:::regclass)?\\)", Pattern.CASE_INSENSITIVE);
 
         private record Statement(int phase, int seq, ChangeItem item, String sql) {
         }
@@ -342,6 +351,10 @@ public class SchemaDiffEngine {
         private final Map<String, String> viewRecreateReason = new HashMap<>();
         /** from-key of a table moved to another schema -> its new schema; owned sequences follow it implicitly. */
         private final Map<String, String> movedTableSchemas = new HashMap<>();
+        /** Matched sequences, computed before the table diff so moved sequence references can be ignored in defaults. */
+        private Matching<SequenceModel> sequenceMatching;
+        /** from-key of a sequence -> to-key; used to ignore schema-only changes in column defaults. */
+        private final Map<String, String> sequenceMapping = new HashMap<>();
 
         private Matching<TableModel> tables;
         private Matching<ViewModel> views;
@@ -390,6 +403,12 @@ public class SchemaDiffEngine {
             for (ViewModel v : views.removed) {
                 relationMapping.put(v.getQualifiedName(), DROPPED + v.getQualifiedName());
             }
+            sequenceMatching = Matching.of(sorted(from.getSequences()), sorted(to.getSequences()),
+                    SequenceModel::getOid, SequenceModel::getQualifiedName, sameDb, SequenceModel::getName,
+                    Run::compatibleSequenceMove, true);
+            for (Matching.Pair<SequenceModel> p : sequenceMatching.matched) {
+                sequenceMapping.put(p.from().getQualifiedName(), p.to().getQualifiedName());
+            }
 
             planRecreations();
 
@@ -411,6 +430,85 @@ public class SchemaDiffEngine {
         private String mapRelation(String fromKey) {
             String mapped = relationMapping.get(fromKey);
             return mapped == null ? fromKey : mapped;
+        }
+
+        /** A FK differs only because its referenced table moved: the relation key and everything else match. */
+        private boolean sameForeignConstraintAfterRelationMove(ConstraintModel fc, ConstraintModel tc) {
+            if (fc.getType() != ConstraintType.FOREIGN_KEY || tc.getType() != ConstraintType.FOREIGN_KEY) {
+                return false;
+            }
+            if (fc.getReferencedTable() == null || tc.getReferencedTable() == null
+                    || !Objects.equals(mapRelation(fc.getReferencedTable()), tc.getReferencedTable())
+                    || !Objects.equals(fc.getColumns(), tc.getColumns())
+                    || !Objects.equals(fc.getReferencedColumns(), tc.getReferencedColumns())
+                    || fc.isDeferrable() != tc.isDeferrable()
+                    || fc.isInitiallyDeferred() != tc.isInitiallyDeferred()
+                    || fc.isValidated() != tc.isValidated()) {
+                return false;
+            }
+            return withoutReferenceTarget(fc.getDefinition()).equals(withoutReferenceTarget(tc.getDefinition()));
+        }
+
+        private static String withoutReferenceTarget(String definition) {
+            if (definition == null) {
+                return "";
+            }
+            return REFERENCES_TARGET.matcher(definition).replaceAll("$1<target>");
+        }
+
+        /**
+         * A column DEFAULT differs only in the schema of the sequence it calls ({@code nextval('a.seq')} vs
+         * {@code nextval('b.seq')}) because the sequence was moved or renamed; the table move already updated it.
+         */
+        private boolean sameDefaultAfterRelationMove(String oldDefault, String newDefault) {
+            if (oldDefault == null || newDefault == null) {
+                return false;
+            }
+            return canonicalDefault(oldDefault, from, true).equals(canonicalDefault(newDefault, to, false));
+        }
+
+        private String canonicalDefault(String expression, DatabaseSnapshot snapshot, boolean applyMapping) {
+            Matcher matcher = NEXTVAL_DEFAULT.matcher(expression);
+            StringBuilder out = new StringBuilder();
+            while (matcher.find()) {
+                String literal = matcher.group(1).replace("''", "'");
+                String key = resolveSequenceKey(literal, snapshot);
+                String replacement = matcher.group(0);
+                if (key != null) {
+                    String canonical = applyMapping && sequenceMapping.containsKey(key)
+                            ? sequenceMapping.get(key) : key;
+                    replacement = "nextval(<seq:" + canonical + ">)";
+                }
+                matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
+            }
+            matcher.appendTail(out);
+            return out.toString();
+        }
+
+        private static String resolveSequenceKey(String literal, DatabaseSnapshot snapshot) {
+            List<String> parts = CrossSchemaSequenceCheck.parseName(literal);
+            if (parts.size() >= 2) {
+                return parts.get(parts.size() - 2) + "." + parts.get(parts.size() - 1);
+            }
+            if (parts.size() != 1 || snapshot.getSequences() == null) {
+                return null;
+            }
+            String name = parts.get(0);
+            String publicKey = "public." + name;
+            if (snapshot.getSequences().containsKey(publicKey)) {
+                return publicKey;
+            }
+            String found = null;
+            for (SequenceModel sequence : snapshot.getSequences().values()) {
+                if (!name.equals(sequence.getName())) {
+                    continue;
+                }
+                if (found != null) {
+                    return null; // ambiguous unqualified name: leave it as written
+                }
+                found = sequence.getQualifiedName();
+            }
+            return found;
         }
 
         /** Identity shared by a change and its inverse in the reverse diff. */
@@ -1130,7 +1228,8 @@ public class SchemaDiffEngine {
                 affectedColumns.add(f.getQualifiedName() + "." + fc.getName());
                 affectedTables.add(f.getQualifiedName());
             }
-            if (!Objects.equals(fc.getDefaultValue(), tc.getDefaultValue())) {
+            if (!Objects.equals(fc.getDefaultValue(), tc.getDefaultValue())
+                    && !sameDefaultAfterRelationMove(fc.getDefaultValue(), tc.getDefaultValue())) {
                 sql.add(alter + (tc.getDefaultValue() == null ? "DROP DEFAULT;" : "SET DEFAULT " + tc.getDefaultValue() + ";"));
                 details.add(tc.getDefaultValue() == null ? tx.t("column.defaultDropped") : tx.t("column.default", tc.getDefaultValue()));
             }
@@ -1193,6 +1292,9 @@ public class SchemaDiffEngine {
                     changed = !fc.getSignature().equals(tc.getSignature());
                 } else {
                     changed = fc.getType() != tc.getType() || !Objects.equals(fc.getDefinition(), tc.getDefinition());
+                }
+                if (changed && sameForeignConstraintAfterRelationMove(fc, tc)) {
+                    changed = false;
                 }
                 Recreation referenced = changed ? null : recreationReferencedBy(fc, tc);
                 if (referenced != null) {
@@ -1476,9 +1578,7 @@ public class SchemaDiffEngine {
         // ------------------------------------------------------------------ sequences
 
         private void diffSequences() {
-            Matching<SequenceModel> sm = Matching.of(sorted(from.getSequences()), sorted(to.getSequences()),
-                    SequenceModel::getOid, SequenceModel::getQualifiedName, sameDb, SequenceModel::getName,
-                    Run::compatibleSequenceMove, true);
+            Matching<SequenceModel> sm = sequenceMatching;
             for (SequenceModel s : sm.removed) {
                 ChangeItem item = item(ChangeType.DELETED, ObjectType.SEQUENCE, s.getQualifiedName(), tx.t("sequence.dropped"),
                         pairKey("sequence", id(s.getOid()), null));
