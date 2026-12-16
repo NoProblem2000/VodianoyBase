@@ -1,6 +1,6 @@
-# PgGitVisualizer — User and Architecture Manual
+# VodianoyBase — User and Architecture Manual
 
-Version 1.9.2. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
+Version 1.9.3. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
 Russian): [TECHNICAL.ru.md](TECHNICAL.ru.md).
 
 The same manual is built into the UI: the **📖 Docs** button in the top bar (works offline — on an isolated site the
@@ -17,7 +17,7 @@ single `.jar` is enough).
    2.3. [Workflow B: New SQL Migration](#23-workflow-b-a-migration-through-new-sql-migration) ·
    2.4. [Discarding uncommitted changes](#24-discarding-uncommitted-changes-safely)
 3. [Branches and history](#3-branches-and-history)
-   3.1. [What a branch is](#31-what-a-branch-is-in-pggitvisualizer) · 3.2. [Switching](#32-switching-between-environments-and-branches) ·
+   3.1. [What a branch is](#31-what-a-branch-is-in-vodianoybase) · 3.2. [Switching](#32-switching-between-environments-and-branches) ·
    3.3. [Rollback](#33-rolling-a-database-back-to-a-commit) · 3.4. [Revert Commit](#34-reverting-one-commit-revert-commit) ·
    3.5. [Context menu](#35-commit-context-menu) · 3.6. [Deleting commits and branches](#36-deleting-commits-and-branches)
 4. [Playbook: shipping changes to a customer](#4-playbook-shipping-changes-to-an-external-customer)
@@ -33,13 +33,13 @@ single `.jar` is enough).
 
 ### 1.1. Components
 
-PgGitVisualizer is one Spring Boot application (`pg-git-vc-<version>.jar`) with an embedded React UI. No Docker, no
+VodianoyBase is one Spring Boot application (`VodianoyBase-<version>.jar`) with an embedded React UI. No Docker, no
 separate metadata database, no agents on servers: the version history of every database is stored **in that
 database**, in the `_pgvc` schema.
 
 ```mermaid
 graph TD
-    UI["Web UI (React)<br/>commit graph, Working Tree, dialogs"] -->|REST /api| APP["pg-git-vc.jar<br/>Spring Boot, localhost:8765"]
+    UI["Web UI (React)<br/>commit graph, Working Tree, dialogs"] -->|REST /api| APP["VodianoyBase.jar<br/>Spring Boot, localhost:8765"]
     CLI["CLI: --cli --action=check-drift / diff-report"] --> APP
     APP --> ENV["pgvc-environments.json<br/>connections Dev / Stage / Prod …"]
     APP -->|JDBC, one pool per environment| DEV[("Dev<br/>application schemas + _pgvc")]
@@ -103,7 +103,7 @@ sequenceDiagram
     participant PG as PostgreSQL
     participant ET as pgvc_ddl_trigger
     participant LOG as _pgvc.ddl_audit_log
-    participant UI as PgGitVisualizer
+    participant UI as VodianoyBase
     IDE->>PG: ALTER TABLE sales.orders ADD COLUMN note text
     PG->>ET: ddl_command_end
     ET->>LOG: INSERT (ALTER TABLE, sales.orders, query text, user)
@@ -159,7 +159,7 @@ same hash** in every database — that is how the graph knows where each environ
 
 ### 2.1. First start
 
-1. **Start the application:** `java -jar pg-git-vc-1.9.2.jar` and open http://localhost:8765.
+1. **Start the application:** `java -jar VodianoyBase-1.9.3.jar` and open http://localhost:8765.
 2. **Add an environment:** **Environments → Add environment**: name, badge color, **Host**, **Port**, user, password
    → **Load databases**. The databases of the server (with comments) appear on the left, the schemas of the
    picked database on the right: tick the ones to track or keep **All schemas** (schemas created later are tracked
@@ -299,7 +299,7 @@ sequenceDiagram
 
 ## 3. Branches and history
 
-### 3.1. What a branch is in PgGitVisualizer
+### 3.1. What a branch is in VodianoyBase
 
 > **Important.** There are **no** named branches like `git branch feature-x`: every database has one history and one
 > `HEAD` pointer. A "branch" is a line in the graph that appears by itself.
@@ -584,7 +584,7 @@ applied.
 | Initialize: "needs a SUPERUSER" | a superuser initializes once; afterwards an ordinary role is enough |
 | DDL does not appear in the log | check the triggers: `SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'pgvc%';` (`D` = disabled: `ALTER EVENT TRIGGER pgvc_ddl_trigger ENABLE;`) |
 | "Cannot connect" | JDBC URL, network, `pg_hba.conf`; **Test connection** shows the driver error |
-| Port 8765 is busy | `java -jar pg-git-vc-1.9.2.jar --server.port=9000` |
+| Port 8765 is busy | `java -jar VodianoyBase-1.9.3.jar --server.port=9000` |
 | The UI must be opened from another machine | `--server.address=0.0.0.0` (the UI has no authentication — internal networks only) |
 
 ### 5.4. Manual changes to the `_pgvc` schema

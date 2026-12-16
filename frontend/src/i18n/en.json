@@ -442,7 +442,7 @@
     "choose": "Choose file",
     "fileLabel": "Reference snapshot file",
     "reading": "Comparing…",
-    "badFile": "{{file}} is not a PgGitVisualizer snapshot (.pgsnap.json).",
+    "badFile": "{{file}} is not a VodianoyBase snapshot (.pgsnap.json).",
     "headerCommit": "Comparing the current database {{env}} with the reference snapshot of commit {{hash}} (branch {{branch}})",
     "headerLive": "Comparing the current database {{env}} with a reference snapshot of the live schema of {{source}}",
     "meta": "{{message}} · exported {{date}} from {{source}}",
@@ -656,7 +656,7 @@
   },
   "docs": {
     "title": "Documentation Center",
-    "subtitle": "User manual of PgGitVisualizer — works offline",
+    "subtitle": "User manual of VodianoyBase — works offline",
     "sections": "Sections",
     "search": "Search the manual…",
     "clearSearch": "Clear search",

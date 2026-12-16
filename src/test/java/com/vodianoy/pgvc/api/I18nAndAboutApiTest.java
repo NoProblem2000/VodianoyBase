@@ -85,7 +85,7 @@ class I18nAndAboutApiTest {
     void aboutReportsVersionAndLicense() throws Exception {
         mvc.perform(get("/api/about"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("PgGitVisualizer"))
+                .andExpect(jsonPath("$.name").value("VodianoyBase"))
                 .andExpect(jsonPath("$.version").value(not(startsWith("@"))))
                 .andExpect(jsonPath("$.version").value(not("dev")))
                 .andExpect(jsonPath("$.licenseSpdx").value("Apache-2.0"))

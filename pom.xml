@@ -12,9 +12,9 @@
     </parent>
 
     <groupId>com.vodianoy</groupId>
-    <artifactId>pg-git-vc</artifactId>
-    <version>1.9.2</version>
-    <name>PgGitVisualizer</name>
+    <artifactId>VodianoyBase</artifactId>
+    <version>1.9.3</version>
+    <name>VodianoyBase</name>
     <description>Version control with a visual commit graph for PostgreSQL 11+ schemas</description>
     <url>https://github.com/NoProblem2000/VodianoyBase</url>
     <inceptionYear>2026</inceptionYear>

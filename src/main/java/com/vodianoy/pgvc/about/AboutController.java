@@ -15,7 +15,7 @@ import java.nio.charset.StandardCharsets;
 @RequestMapping("/api")
 public class AboutController {
 
-    public static final String NAME = "PgGitVisualizer";
+    public static final String NAME = "VodianoyBase";
     public static final String LICENSE_NAME = "Apache License 2.0";
     public static final String LICENSE_SPDX = "Apache-2.0";
     public static final String LICENSE_URL = "https://www.apache.org/licenses/LICENSE-2.0";

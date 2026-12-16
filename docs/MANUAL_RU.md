@@ -1,6 +1,6 @@
-# PgGitVisualizer — руководство пользователя и архитектора
+# VodianoyBase — руководство пользователя и архитектора
 
-Версия 1.9.2. English version: [MANUAL_EN.md](MANUAL_EN.md). Справочник по REST API, форматам и внутренним
+Версия 1.9.3. English version: [MANUAL_EN.md](MANUAL_EN.md). Справочник по REST API, форматам и внутренним
 алгоритмам: [TECHNICAL.ru.md](TECHNICAL.ru.md).
 
 То же руководство встроено в интерфейс: кнопка **📖 Руководство** в верхней панели (работает без интернета — на
@@ -17,7 +17,7 @@
    2.3. [Workflow B: New SQL Migration](#23-workflow-b-миграция-через-new-sql-migration) ·
    2.4. [Отмена незакоммиченных изменений](#24-безопасная-отмена-незакоммиченных-изменений-discard)
 3. [Ветки и история](#3-ветки-и-история)
-   3.1. [Что такое ветка](#31-что-такое-ветка-в-pggitvisualizer) · 3.2. [Переключение](#32-переключение-между-окружениями-и-ветками) ·
+   3.1. [Что такое ветка](#31-что-такое-ветка-в-vodianoybase) · 3.2. [Переключение](#32-переключение-между-окружениями-и-ветками) ·
    3.3. [Откат](#33-откат-базы-к-коммиту-rollback-to-commit) · 3.4. [Revert Commit](#34-обращение-одного-коммита-revert-commit) ·
    3.5. [Контекстное меню](#35-контекстное-меню-коммита) · 3.6. [Удаление коммитов и веток](#36-удаление-коммитов-и-веток)
 4. [Плейбук: перенос изменений к заказчику](#4-плейбук-перенос-изменений-к-внешнему-заказчику)
@@ -33,13 +33,13 @@
 
 ### 1.1. Компоненты
 
-PgGitVisualizer — одно Spring Boot-приложение (`pg-git-vc-<версия>.jar`) со встроенным веб-интерфейсом на React.
+VodianoyBase — одно Spring Boot-приложение (`VodianoyBase-<версия>.jar`) со встроенным веб-интерфейсом на React.
 Docker, отдельная база для метаданных и агенты на серверах не нужны: история версий каждой базы хранится **в самой
 базе**, в схеме `_pgvc`.
 
 ```mermaid
 graph TD
-    UI["Веб-интерфейс (React)<br/>граф коммитов, Working Tree, диалоги"] -->|REST /api| APP["pg-git-vc.jar<br/>Spring Boot, localhost:8765"]
+    UI["Веб-интерфейс (React)<br/>граф коммитов, Working Tree, диалоги"] -->|REST /api| APP["VodianoyBase.jar<br/>Spring Boot, localhost:8765"]
     CLI["CLI: --cli --action=check-drift / diff-report"] --> APP
     APP --> ENV["pgvc-environments.json<br/>подключения Dev / Stage / Prod …"]
     APP -->|JDBC, пул на окружение| DEV[("Dev<br/>схемы приложения + _pgvc")]
@@ -104,7 +104,7 @@ sequenceDiagram
     participant PG as PostgreSQL
     participant ET as pgvc_ddl_trigger
     participant LOG as _pgvc.ddl_audit_log
-    participant UI as PgGitVisualizer
+    participant UI as VodianoyBase
     IDE->>PG: ALTER TABLE sales.orders ADD COLUMN note text
     PG->>ET: ddl_command_end
     ET->>LOG: INSERT (ALTER TABLE, sales.orders, текст запроса, user)
@@ -160,7 +160,7 @@ OID и attnum сравниваются **только внутри одной б
 
 ### 2.1. Первый запуск
 
-1. **Запустите приложение:** `java -jar pg-git-vc-1.9.2.jar` и откройте http://localhost:8765.
+1. **Запустите приложение:** `java -jar VodianoyBase-1.9.3.jar` и откройте http://localhost:8765.
 2. **Добавьте окружение:** **Окружения → Добавить окружение**: имя, цвет бейджа, **Хост**, **Порт**, пользователь,
    пароль → **Загрузить список БД**. Слева появятся базы сервера (с комментариями), справа — схемы
    выбранной базы: отметьте нужные или оставьте **Все схемы** (так же отслеживаются схемы, созданные позже) →
@@ -298,9 +298,9 @@ sequenceDiagram
 
 ## 3. Ветки и история
 
-### 3.1. Что такое ветка в PgGitVisualizer
+### 3.1. Что такое ветка в VodianoyBase
 
-> **Важно.** Именованных веток, как `git branch feature-x`, в PgGitVisualizer **нет**: у каждой базы одна история
+> **Важно.** Именованных веток, как `git branch feature-x`, в VodianoyBase **нет**: у каждой базы одна история
 > и один указатель `HEAD`. «Ветка» — это линия в графе, которая появляется сама.
 
 Ветка возникает в двух случаях:
@@ -584,7 +584,7 @@ graph TD
 | Initialize: «needs a SUPERUSER» | инициализацию выполняет суперпользователь (один раз); дальше можно работать под обычной ролью |
 | DDL не появляется в журнале | проверьте, что триггеры включены: `SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'pgvc%';` (`D` — выключен: `ALTER EVENT TRIGGER pgvc_ddl_trigger ENABLE;`) |
 | «Cannot connect» | JDBC URL, сеть, `pg_hba.conf`; кнопка **Проверить подключение** покажет ошибку драйвера |
-| Порт 8765 занят | `java -jar pg-git-vc-1.9.2.jar --server.port=9000` |
+| Порт 8765 занят | `java -jar VodianoyBase-1.9.3.jar --server.port=9000` |
 | Нужно открыть интерфейс с другой машины | `--server.address=0.0.0.0` (интерфейс без авторизации — только во внутренней сети) |
 
 ### 5.4. Ручное вмешательство в схему `_pgvc`

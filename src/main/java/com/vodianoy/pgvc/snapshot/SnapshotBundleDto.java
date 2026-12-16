@@ -30,7 +30,7 @@ public class SnapshotBundleDto {
 
     private String sourceEnvironmentName;
 
-    /** The history the commit was taken from: the source environment (PgGitVisualizer has no named branches). */
+    /** The history the commit was taken from: the source environment (VodianoyBase has no named branches). */
     private String sourceBranch;
 
     /** Commit the snapshot belongs to; null when it was taken from a live database without commits. */

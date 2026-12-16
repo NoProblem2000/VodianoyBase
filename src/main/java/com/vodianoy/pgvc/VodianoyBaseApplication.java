@@ -14,7 +14,7 @@ import org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerA
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 /**
- * PgGitVisualizer entry point: {@code java -jar pg-git-vc.jar}, then open http://localhost:8765.
+ * VodianoyBase entry point: {@code java -jar VodianoyBase.jar}, then open http://localhost:8765.
  *
  * <p>There is no single application DataSource: every environment (Dev, Test, Prod ...) gets its own
  * connection pool from {@link com.vodianoy.pgvc.environment.EnvironmentManagerService}, so the
@@ -27,12 +27,12 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
         DataSourceTransactionManagerAutoConfiguration.class
 })
 @ConfigurationPropertiesScan
-public class PgGitVcApplication {
+public class VodianoyBaseApplication {
 
     public static void main(String[] args) {
         if (CliCommandRunner.isCli(args)) {
             // CI/CD mode: no web server, quiet logs, the command's result is the exit code
-            SpringApplication app = new SpringApplication(PgGitVcApplication.class);
+            SpringApplication app = new SpringApplication(VodianoyBaseApplication.class);
             app.setWebApplicationType(WebApplicationType.NONE);
             app.setBannerMode(Banner.Mode.OFF);
             app.setLogStartupInfo(false);
@@ -47,6 +47,6 @@ public class PgGitVcApplication {
             System.exit(SpringApplication.exit(context));
             return;
         }
-        SpringApplication.run(PgGitVcApplication.class, args);
+        SpringApplication.run(VodianoyBaseApplication.class, args);
     }
 }

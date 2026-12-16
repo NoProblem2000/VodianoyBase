@@ -33,7 +33,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Commands of the CLI mode ({@code java -jar pg-git-vc.jar --cli --action=...}) for CI/CD pipelines and scheduled
+ * Commands of the CLI mode ({@code java -jar VodianoyBase.jar --cli --action=...}) for CI/CD pipelines and scheduled
  * drift checks. Every command returns the process exit code:
  * <ul>
  *   <li>{@value #OK} — success, nothing to report;</li>
@@ -51,13 +51,13 @@ public class CliCommands {
     public static final int DRIFT = 2;
 
     static final String USAGE = """
-            PgGitVisualizer CLI
+            VodianoyBase CLI
 
-              java -jar pg-git-vc.jar --cli --action=check-drift --env=<id> [--output=drift.md]
+              java -jar VodianoyBase.jar --cli --action=check-drift --env=<id> [--output=drift.md]
                   Compares the live database with its HEAD commit. Exit code 2 when there are uncommitted
                   schema changes (schema drift), 0 when the database matches HEAD.
 
-              java -jar pg-git-vc.jar --cli --action=diff-report --env=<id> [--snapshot=<file.pgsnap.json>]
+              java -jar VodianoyBase.jar --cli --action=diff-report --env=<id> [--snapshot=<file.pgsnap.json>]
                                       [--output=pr-comment.md] [--fail-on=dangerous|warning]
                   Markdown report for a Merge Request / Pull Request comment: what has to change in the database
                   to reach the snapshot (without --snapshot: the uncommitted changes since HEAD), with the risk of

@@ -61,7 +61,7 @@ jobs:
       - name: Checksum
         if: steps.plan.outputs.go == 'true'
         working-directory: target
-        run: sha256sum "pg-git-vc-$VERSION.jar" > "pg-git-vc-$VERSION.jar.sha256" && cat "pg-git-vc-$VERSION.jar.sha256"
+        run: sha256sum "VodianoyBase-$VERSION.jar" > "VodianoyBase-$VERSION.jar.sha256" && cat "VodianoyBase-$VERSION.jar.sha256"
 
       - name: Publish release
         if: steps.plan.outputs.go == 'true'
@@ -70,5 +70,5 @@ jobs:
           [ -f "$notes" ] || notes=/dev/null
           # creates the tag on this commit when it does not exist yet
           gh release create "$TAG" \
-            "target/pg-git-vc-$VERSION.jar" "target/pg-git-vc-$VERSION.jar.sha256" \
-            --target "$GITHUB_SHA" --title "PgGitVisualizer $TAG" --notes-file "$notes"
+            "target/VodianoyBase-$VERSION.jar" "target/VodianoyBase-$VERSION.jar.sha256" \
+            --target "$GITHUB_SHA" --title "VodianoyBase $TAG" --notes-file "$notes"

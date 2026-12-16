@@ -1,4 +1,4 @@
-# PgGitVisualizer — техническая справка
+# VodianoyBase — техническая справка
 
 Подробности устройства: формат окружений, REST API, схема `_pgvc`, интроспекция, Diff Engine, офлайн-бандлы,
 синхронизация, привязка окружений и тесты. Обзор, сборка и запуск — в [README](../README.md), руководство пользователя — в [MANUAL_RU.md](MANUAL_RU.md)
@@ -315,6 +315,17 @@ view, последовательности (и последовательнос�
 загрузка слепков, выбор эталона, разовые правила (с кнопкой «Сохранить по умолчанию»), фильтр «Только различия»,
 поиск; клик по отличающейся ячейке открывает различия, предупреждения и SQL (UP / обратный).
 
+## Переименование v1.9.3
+
+Продукт называется **VodianoyBase**: имя в интерфейсе, окне «О проекте», руководствах, сообщениях, комментариях в
+сгенерированных SQL и отчётах CLI. Maven-артефакт — `com.vodianoy:VodianoyBase`, исполняемый файл —
+`VodianoyBase-<версия>.jar` (и `.sha256`), главный класс — `VodianoyBaseApplication`, имя приложения Spring и
+`ApplicationName` JDBC-подключений — `VodianoyBase`, frontend-пакет — `vodianoybase-ui`.
+
+Совместимые идентификаторы сознательно не переименованы: схема `_pgvc`, `pgvc-environments.json`,
+`pgvc-settings.json`, параметры `--pgvc.*`, REST-пути `/pgvc/*`, Java-пакет `com.vodianoy.pgvc` и формат
+`.pgsnap.json`. Релизы до 1.9.3 и их файлы остаются как опубликованы.
+
 ## Исправления v1.9.2
 
 **Перенос таблицы в другую схему.** При сравнении по именам (разные окружения, слепок `.pgsnap.json`, матрица,
@@ -542,7 +553,7 @@ migrations/<NNNN>_<short hash>_<slug>.up.sql / .down.sql   цепочка ком
 
 ### CLI-режим (`CliCommandRunner`, `CliCommands`)
 
-`java -jar pg-git-vc.jar --cli --action=…` — `PgGitVcApplication.main` видит `--cli`, запускает контекст без
+`java -jar VodianoyBase.jar --cli --action=…` — `VodianoyBaseApplication.main` видит `--cli`, запускает контекст без
 веб-сервера и с тихими логами, `ApplicationRunner` выполняет команду, её результат — код возврата процесса.
 
 | Команда | Что делает | Код |
@@ -557,7 +568,7 @@ schema-drift:
   image: eclipse-temurin:17-jre
   script:
     - echo "$PGVC_ENVIRONMENTS_JSON" > pgvc-environments.json
-    - java -jar pg-git-vc.jar --cli --action=check-drift --env=prod --output=drift.md
+    - java -jar VodianoyBase.jar --cli --action=check-drift --env=prod --output=drift.md
   artifacts: { when: always, paths: [drift.md] }
   rules: [{ if: '$CI_PIPELINE_SOURCE == "schedule"' }]
 
@@ -565,7 +576,7 @@ mr-schema-report:
   image: eclipse-temurin:17-jre
   script:
     - echo "$PGVC_ENVIRONMENTS_JSON" > pgvc-environments.json
-    - java -jar pg-git-vc.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json
+    - java -jar VodianoyBase.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json
         --output=pr-comment.md --fail-on=dangerous
     - 'curl -sf -X POST -H "PRIVATE-TOKEN: $GITLAB_TOKEN" --data-urlencode "body@pr-comment.md"
         "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID/notes"'

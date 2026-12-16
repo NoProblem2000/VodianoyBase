@@ -442,7 +442,7 @@
     "choose": "Выбрать файл",
     "fileLabel": "Файл эталонного слепка",
     "reading": "Сравнение…",
-    "badFile": "{{file}} — не слепок PgGitVisualizer (.pgsnap.json).",
+    "badFile": "{{file}} — не слепок VodianoyBase (.pgsnap.json).",
     "headerCommit": "Сравнение текущей БД {{env}} с эталонным слепком коммита {{hash}} (ветка {{branch}})",
     "headerLive": "Сравнение текущей БД {{env}} с эталонным слепком живой схемы {{source}}",
     "meta": "{{message}} · выгружен {{date}} из {{source}}",
@@ -656,7 +656,7 @@
   },
   "docs": {
     "title": "Центр документации",
-    "subtitle": "Руководство пользователя PgGitVisualizer — работает без интернета",
+    "subtitle": "Руководство пользователя VodianoyBase — работает без интернета",
     "sections": "Разделы",
     "search": "Поиск по руководству…",
     "clearSearch": "Очистить поиск",
