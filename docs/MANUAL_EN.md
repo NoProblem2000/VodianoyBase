@@ -1,6 +1,6 @@
 # PgGitVisualizer — User and Architecture Manual
 
-Version 1.9.1. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
+Version 1.9.2. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
 Russian): [TECHNICAL.ru.md](TECHNICAL.ru.md).
 
 The same manual is built into the UI: the **📖 Docs** button in the top bar (works offline — on an isolated site the
@@ -137,7 +137,8 @@ All introspection queries run in one read-only `REPEATABLE READ` transaction —
 extensions (`pg_depend.deptype = 'e'`) and the `_pgvc` schema are skipped.
 
 OIDs and attnums are compared **only within one database of one environment** (snapshot identity
-`system_identifier:database_oid@environment`). Between environments objects are matched strictly by name.
+`system_identifier:database_oid@environment`). Between environments objects are matched by name; moving a table, view
+or sequence to another schema under an unambiguous name is recognised as `ALTER ... SET SCHEMA`, not DROP + CREATE.
 
 ### 1.5. Commit, snapshot and hash
 
@@ -158,7 +159,7 @@ same hash** in every database — that is how the graph knows where each environ
 
 ### 2.1. First start
 
-1. **Start the application:** `java -jar pg-git-vc-1.9.1.jar` and open http://localhost:8765.
+1. **Start the application:** `java -jar pg-git-vc-1.9.2.jar` and open http://localhost:8765.
 2. **Add an environment:** **Environments → Add environment**: name, badge color, **Host**, **Port**, user, password
    → **Load databases**. The databases of the server (with comments) appear on the left, the schemas of the
    picked database on the right: tick the ones to track or keep **All schemas** (schemas created later are tracked
@@ -448,7 +449,8 @@ executed. Afterwards the target is "behind" and later commits are pushed normall
 ### 4.3. Method 2: state-based sync with `.pgsnap.json`
 
 When the customer has their own database without our history, with their own additions, and there is no network
-access. The **schema state** is compared, not the history; objects are matched strictly by name.
+access. The **schema state** is compared, not the history; objects are matched by name (a move to another schema under
+an unambiguous name is `ALTER ... SET SCHEMA`).
 
 ```mermaid
 sequenceDiagram
@@ -582,7 +584,7 @@ applied.
 | Initialize: "needs a SUPERUSER" | a superuser initializes once; afterwards an ordinary role is enough |
 | DDL does not appear in the log | check the triggers: `SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'pgvc%';` (`D` = disabled: `ALTER EVENT TRIGGER pgvc_ddl_trigger ENABLE;`) |
 | "Cannot connect" | JDBC URL, network, `pg_hba.conf`; **Test connection** shows the driver error |
-| Port 8765 is busy | `java -jar pg-git-vc-1.9.1.jar --server.port=9000` |
+| Port 8765 is busy | `java -jar pg-git-vc-1.9.2.jar --server.port=9000` |
 | The UI must be opened from another machine | `--server.address=0.0.0.0` (the UI has no authentication — internal networks only) |
 
 ### 5.4. Manual changes to the `_pgvc` schema
