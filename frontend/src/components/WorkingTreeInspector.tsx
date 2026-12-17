@@ -78,6 +78,7 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
   const [grouped, setGrouped] = useState(() => loadSetting(GROUPING_KEY, 'grouped') !== 'flat');
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [fixing, setFixing] = useState<string | null>(null);
+  const partialSelection = selected.size > 0 && selected.size < diff.changes.length;
 
   useEffect(() => {
     saveSetting(GROUPING_KEY, grouped ? 'grouped' : 'flat');
@@ -212,8 +213,20 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
         upSql: up,
         downSql: down,
         expectedHead: workingTree.head ?? '',
+        changeIndexes: partialSelection ? [...selected].sort((a, b) => a - b) : null,
+        expectedTotalChanges: partialSelection ? diff.changes.length : null,
       });
-      toast.success(t('workingTree.committed', { hash: shortHash(result.commit.hash), message: result.commit.message }));
+      toast.success(
+        partialSelection
+          ? t('workingTree.committedPartial', {
+              hash: shortHash(result.commit.hash),
+              message: result.commit.message,
+              selected: selected.size,
+              total: diff.changes.length,
+              remaining: result.remainingChanges ?? 0,
+            })
+          : t('workingTree.committed', { hash: shortHash(result.commit.hash), message: result.commit.message }),
+      );
       setMessage('');
       setDescription('');
       onCommitted(result);
@@ -520,10 +533,21 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
               <Trash2 size={13} /> {t('workingTree.discardSelected', { count: selected.size })}
             </button>
           )}
+          {partialSelection && (
+            <span
+              className="text-[11px] text-amber-300"
+              title={t('workingTree.partialCommitHint')}
+              data-testid="partial-commit-hint"
+            >
+              {t('workingTree.partialCommit', { selected: selected.size, total: diff.changes.length })}
+            </span>
+          )}
           <span className="flex-1" />
           {edited && (
             <>
-              <span className="text-xs text-amber-300">{t('common.sqlEdited')}</span>
+              <span className="text-xs text-amber-300">
+                {partialSelection ? t('workingTree.partialIgnoresEdits') : t('common.sqlEdited')}
+              </span>
               <button
                 className="text-xs text-gray-400 underline hover:text-gray-200"
                 onClick={() => {
@@ -547,7 +571,12 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
                 <ChevronDown size={15} />
               </button>
               <button className="btn btn-primary" onClick={() => void commit()} disabled={busy}>
-                <GitCommitHorizontal size={15} /> {busy ? t('workingTree.committing') : t('workingTree.commit')}
+                <GitCommitHorizontal size={15} />{' '}
+                {busy
+                  ? t('workingTree.committing')
+                  : partialSelection
+                    ? t('workingTree.commitSelected', { count: selected.size })
+                    : t('workingTree.commit')}
               </button>
             </>
           ) : (

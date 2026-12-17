@@ -46,7 +46,7 @@ const RU: Section[] = [
       {
         k: 'ul',
         items: [
-          '**Один jar без Docker.** `java -jar VodianoyBase-1.9.12.jar`, затем http://localhost:8765. Интерфейс встроен, на серверы ничего не ставится.',
+          '**Один jar без Docker.** `java -jar VodianoyBase-1.9.13.jar`, затем http://localhost:8765. Интерфейс встроен, на серверы ничего не ставится.',
           '**История в базе.** Каждая база хранит свои коммиты в служебной схеме `_pgvc`. Один и тот же коммит имеет одинаковый хеш на Dev, Stage и Prod — поэтому общий граф знает, где какая база.',
           '**Окружение** — подключение к одной базе (Dev, Test, Stage, Prod, заказчик). Цветные бейджи на графе показывают `HEAD` каждого окружения.',
           '**Working Tree** — то, что изменилось в базе после последнего коммита (как незакоммиченные файлы в Git).',
@@ -73,7 +73,7 @@ const RU: Section[] = [
           ['Работайте как обычно', 'Меняйте схему в любой IDE или через **Новая SQL-миграция**, коммитьте, переносите изменения на другие окружения через **Синхронизация / Push**.'],
         ],
       },
-      { k: 'code', lang: 'bash', code: 'mvn clean package                        # сборка: target/VodianoyBase-1.9.12.jar\njava -jar target/VodianoyBase-1.9.12.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.12.jar --server.port=9000   # другой порт' },
+      { k: 'code', lang: 'bash', code: 'mvn clean package                        # сборка: target/VodianoyBase-1.9.13.jar\njava -jar target/VodianoyBase-1.9.13.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.13.jar --server.port=9000   # другой порт' },
       { k: 'note', tone: 'warning', text: 'Подключения хранятся в `pgvc-environments.json` рядом с jar, **пароли — открытым текстом**. Не публикуйте файл и не добавляйте его в Git. По умолчанию приложение слушает только `127.0.0.1`.' },
       { k: 'h', text: 'Верхняя панель' },
       {
@@ -109,10 +109,12 @@ const RU: Section[] = [
           ['Измените схему', 'Например: `ALTER TABLE sales.customers ADD COLUMN phone varchar(32);` в любой IDE.'],
           ['Откройте Working Tree', 'Вверху графа появится узел **Незакоммиченные изменения (Working Tree) · N изменений**, в панели **Журнал DDL (онлайн)** — перехваченные команды. Нажмите на узел.'],
           ['Проверьте изменения', 'Список: A — добавлено, M — изменено, R — переименовано, D — удалено. У каждого — бейджи риска. Вкладки **UP SQL** / **DOWN SQL** можно править (например, добавить `USING`).'],
-          ['Закоммитьте', '**Закоммитить изменения…** → **Автор**, **Сообщение коммита** (одна строка для графа) и при желании **Описание коммита** (подробности, номер задачи) → **Закоммитить изменения** (Ctrl+Enter). Ничего не выполняется — изменения уже в базе, коммит их записывает.'],
+          ['Выберите изменения', 'Галочки в списке выбирают, что попадёт в коммит. Ничего не выбрано — коммитятся все изменения; выбрана часть — остальные остаются в Working Tree. Для частичного коммита UP / DOWN SQL строится по выбранным изменениям, правки на вкладках SQL не используются.'],
+          ['Закоммитьте', '**Закоммитить изменения…** → **Автор**, **Сообщение коммита** (одна строка для графа) и при желании **Описание коммита** (подробности, номер задачи) → **Закоммитить изменения** (Ctrl+Enter). Ничего не выполняется — изменения уже в базе, коммит их записывает. При полном коммите журнал DDL очищается, при частичном остаётся для незакоммиченных изменений.'],
         ],
       },
       { k: 'note', tone: 'tip', text: 'Переименования распознаются по внутренним идентификаторам (`oid`, `attnum`): `RENAME COLUMN` останется переименованием, а не «удалить и создать» с потерей данных.' },
+      { k: 'note', tone: 'warning', text: 'Если у невыбранного изменения нет автоматического SQL отката (например, добавленное значение ENUM), частичный коммит не выполнится: выберите его тоже или обработайте отдельно.' },
       { k: 'h', text: 'Группы, копирование и безопасный откат' },
       {
         k: 'ul',
@@ -293,7 +295,7 @@ const RU: Section[] = [
       },
       { k: 'note', tone: 'warning', text: 'Event triggers пакет устанавливает, только если его выполняет SUPERUSER. На PostgreSQL 11 пакет с `ALTER TYPE … ADD VALUE` не пройдёт — используйте Push или слепок.' },
       { k: 'h', text: 'CI/CD и Git' },
-      { k: 'code', lang: 'bash', code: '# ночная проверка дрейфа: код 2 — схему меняли мимо контроля версий\njava -jar VodianoyBase-1.9.12.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown-отчёт для Merge Request; код 2 при опасных изменениях\njava -jar VodianoyBase-1.9.12.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
+      { k: 'code', lang: 'bash', code: '# ночная проверка дрейфа: код 2 — схему меняли мимо контроля версий\njava -jar VodianoyBase-1.9.13.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown-отчёт для Merge Request; код 2 при опасных изменениях\njava -jar VodianoyBase-1.9.13.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
       { k: 'p', text: '**📁 Экспорт в Git-папку** раскладывает схему по файлу на объект (`schema/tables`, `views`, `functions` …, `migrations/`) — для код-ревью в GitLab / GitHub.' },
     ],
   },
@@ -421,7 +423,7 @@ const EN: Section[] = [
       {
         k: 'ul',
         items: [
-          '**One jar, no Docker.** `java -jar VodianoyBase-1.9.12.jar`, then http://localhost:8765. The UI is built in; nothing is installed on the servers.',
+          '**One jar, no Docker.** `java -jar VodianoyBase-1.9.13.jar`, then http://localhost:8765. The UI is built in; nothing is installed on the servers.',
           '**History in the database.** Every database keeps its commits in the `_pgvc` schema. A commit has the same hash on Dev, Stage and Prod — that is how the shared graph knows where each database is.',
           '**Environment** — a connection to one database (Dev, Test, Stage, Prod, a customer). Colored badges in the graph show the `HEAD` of every environment.',
           '**Working Tree** — what changed in the database since the last commit (like uncommitted files in Git).',
@@ -448,7 +450,7 @@ const EN: Section[] = [
           ['Work as usual', 'Change the schema in any IDE or with **New SQL Migration**, commit, and move changes to other environments with **Sync / Push to Env**.'],
         ],
       },
-      { k: 'code', lang: 'bash', code: 'mvn clean package                        # build: target/VodianoyBase-1.9.12.jar\njava -jar target/VodianoyBase-1.9.12.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.12.jar --server.port=9000   # another port' },
+      { k: 'code', lang: 'bash', code: 'mvn clean package                        # build: target/VodianoyBase-1.9.13.jar\njava -jar target/VodianoyBase-1.9.13.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.13.jar --server.port=9000   # another port' },
       { k: 'note', tone: 'warning', text: 'Connections are stored in `pgvc-environments.json` next to the jar, **passwords in plain text**. Do not publish the file or add it to Git. By default the application listens on `127.0.0.1` only.' },
       { k: 'h', text: 'Top bar' },
       {
@@ -484,10 +486,12 @@ const EN: Section[] = [
           ['Change the schema', 'For example: `ALTER TABLE sales.customers ADD COLUMN phone varchar(32);` in any IDE.'],
           ['Open the Working Tree', '**Working Tree (Uncommitted Changes) · N changes** appears on top of the graph, the **Live DDL Audit Log** lists the captured commands. Click the node.'],
           ['Review the changes', 'A — added, M — modified, R — renamed, D — deleted, each with risk badges. The **UP SQL** / **DOWN SQL** tabs are editable (e.g. add `USING`).'],
-          ['Commit', '**Commit Changes…** → **Author**, **Commit summary** (one line for the graph) and optionally **Commit description** (details, ticket number) → **Commit Changes** (Ctrl+Enter). Nothing is executed — the changes are already in the database, the commit records them.'],
+          ['Choose changes', 'The checkboxes choose what goes into the commit. With nothing ticked all changes are committed; with only some ticked the rest stay in the Working Tree. For a partial commit the UP / DOWN SQL is generated from the selected changes; edits on the SQL tabs are not used.'],
+          ['Commit', '**Commit Changes…** → **Author**, **Commit summary** (one line for the graph) and optionally **Commit description** (details, ticket number) → **Commit Changes** (Ctrl+Enter). Nothing is executed — the changes are already in the database, the commit records them. A full commit clears the DDL log; a partial commit keeps it for the remaining uncommitted changes.'],
         ],
       },
       { k: 'note', tone: 'tip', text: 'Renames are recognised by internal identities (`oid`, `attnum`): a `RENAME COLUMN` stays a rename instead of "drop and create" with data loss.' },
+      { k: 'note', tone: 'warning', text: 'If an unselected change has no automatic rollback SQL (for example an added ENUM value), the partial commit is refused: select it too or handle it separately.' },
       { k: 'h', text: 'Groups, copying and safe rollback' },
       {
         k: 'ul',
@@ -668,7 +672,7 @@ const EN: Section[] = [
       },
       { k: 'note', tone: 'warning', text: 'The bundle installs the event triggers only when a SUPERUSER runs it. On PostgreSQL 11 a bundle with `ALTER TYPE … ADD VALUE` fails — use Push or a snapshot.' },
       { k: 'h', text: 'CI/CD and Git' },
-      { k: 'code', lang: 'bash', code: '# nightly drift check: exit code 2 = the schema was changed outside of version control\njava -jar VodianoyBase-1.9.12.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown report for a Merge Request; exit code 2 on dangerous changes\njava -jar VodianoyBase-1.9.12.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
+      { k: 'code', lang: 'bash', code: '# nightly drift check: exit code 2 = the schema was changed outside of version control\njava -jar VodianoyBase-1.9.13.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown report for a Merge Request; exit code 2 on dangerous changes\njava -jar VodianoyBase-1.9.13.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
       { k: 'p', text: '**📁 Export Git Folder** writes the schema as one file per object (`schema/tables`, `views`, `functions` …, `migrations/`) — for code review in GitLab / GitHub.' },
     ],
   },
