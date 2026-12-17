@@ -675,6 +675,59 @@ class VersionControlServiceIntegrationTest {
     }
 
     @Test
+    void partialCommitOnALinkedEnvironmentUsesHeadNamesAndIgnoresForeignOids() throws Exception {
+        sql(DEV, """
+                CREATE SCHEMA cross_src;
+                CREATE TABLE sales.cross_parent (id int PRIMARY KEY);
+                CREATE TABLE sales.cross_child (id int PRIMARY KEY, parent_id int,
+                    CONSTRAINT cross_child_parent_fk FOREIGN KEY (parent_id) REFERENCES sales.cross_parent(id) ON DELETE RESTRICT);
+                CREATE TABLE cross_src.cross_table (id int PRIMARY KEY);
+                CREATE SEQUENCE cross_src.cross_seq;
+                """);
+        CommitNode c1 = baseline();
+        vc.pushCommitsToEnvironment("dev", "replica", null);
+        assertThat(storage.getHead("replica")).contains(c1.hash());
+        DatabaseSnapshot head = vc.getCommit("replica", c1.hash()).schemaSnapshot();
+        DatabaseSnapshot liveBefore = introspector.introspect("replica");
+        assertThat(DatabaseSnapshot.sameDatabase(head.getSourceDatabaseId(), liveBefore.getSourceDatabaseId())).isFalse();
+        assertThat(vc.getWorkingTreeStatus("replica").diff().isHasChanges()).isFalse();
+
+        sql(REPLICA, "ALTER TABLE sales.cross_child DROP CONSTRAINT cross_child_parent_fk");
+        sql(REPLICA, "ALTER TABLE sales.cross_child ADD CONSTRAINT cross_child_parent_fk "
+                + "FOREIGN KEY (parent_id) REFERENCES sales.cross_parent(id) ON DELETE CASCADE");
+        sql(REPLICA, "ALTER TABLE cross_src.cross_table SET SCHEMA public");
+        sql(REPLICA, "ALTER SEQUENCE cross_src.cross_seq SET SCHEMA public");
+        sql(REPLICA, "CREATE TABLE public.cross_selected (id int PRIMARY KEY)");
+
+        WorkingTreeStatus wt = vc.getWorkingTreeStatus("replica");
+        List<ChangeItem> changes = wt.diff().getChanges();
+        assertThat(changes).extracting(ChangeItem::getObjectName)
+                .contains("sales.cross_child.cross_child_parent_fk", "public.cross_table",
+                        "public.cross_seq", "public.cross_selected");
+        CommitResult result = vc.commitWorkingTree("replica", new CommitRequest("Only the selected table", "alice",
+                null, null, wt.head(), null, List.of(indexOf(changes, "public.cross_selected")), changes.size()));
+
+        assertThat(result.changes()).extracting(ChangeItem::getObjectName).containsExactly("public.cross_selected");
+        assertThat(result.remainingChanges()).isEqualTo(changes.size() - 1);
+        DatabaseSnapshot committed = vc.getCommit("replica", result.commit().hash()).schemaSnapshot();
+        assertThat(committed.getTables()).containsKeys("cross_src.cross_table", "public.cross_selected")
+                .doesNotContainKey("public.cross_table");
+        assertThat(committed.getSequences()).containsKey("cross_src.cross_seq")
+                .doesNotContainKey("public.cross_seq");
+        assertThat(committed.getTables().get("sales.cross_child").getConstraints()
+                .get("cross_child_parent_fk").getDefinition()).contains("ON DELETE RESTRICT");
+
+        DatabaseSnapshot liveAfter = introspector.introspect("replica");
+        assertThat(liveAfter.getTables()).containsKey("public.cross_table").doesNotContainKey("cross_src.cross_table");
+        assertThat(liveAfter.getSequences()).containsKey("public.cross_seq").doesNotContainKey("cross_src.cross_seq");
+        assertThat(liveAfter.getTables().get("sales.cross_child").getConstraints()
+                .get("cross_child_parent_fk").getDefinition()).contains("ON DELETE CASCADE");
+        assertThat(vc.getWorkingTreeStatus("replica").diff().getChanges()).extracting(ChangeItem::getObjectName)
+                .containsExactlyInAnyOrder("sales.cross_child.cross_child_parent_fk",
+                        "public.cross_table", "public.cross_seq");
+    }
+
+    @Test
     void partialCommitRestoresUnselectedDroppedTableAndColumnOnlyInTheSnapshot() throws Exception {
         baseline();
         vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Rows for partial drops", "alice",

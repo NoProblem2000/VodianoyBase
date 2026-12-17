@@ -348,6 +348,7 @@ public class VersionControlService {
         return new CommitResult(commit.toNode(), committed.getChanges(), List.of(), 0,
                 remaining.getChanges().size());
     }
+
     // ------------------------------------------------------------------ Mode B
 
     /**
