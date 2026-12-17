@@ -39,6 +39,22 @@ await step('01-main', async () => {
   await page.getByText('Working Tree (Uncommitted Changes)').first().waitFor({ timeout: 20000 });
   await shot('01-main');
 });
+await step('01b-wide-no-hscroll', async () => {
+  try {
+    await page.setViewportSize({ width: 1920, height: 960 });
+    await page.waitForTimeout(400);
+    const doc = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    if (doc.scrollWidth > doc.clientWidth) {
+      throw new Error(`horizontal overflow at 1920px: ${doc.scrollWidth} > ${doc.clientWidth}`);
+    }
+    await shot('01b-wide-no-hscroll');
+  } finally {
+    await page.setViewportSize({ width: 1600, height: 960 });
+  }
+});
 await step('02-working-tree', async () => {
   await page.getByText('Working Tree (Uncommitted Changes)').first().click();
   await page.getByRole('button', { name: 'Commit Changes' }).waitFor();

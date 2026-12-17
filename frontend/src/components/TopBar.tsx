@@ -54,7 +54,7 @@ export function TopBar(p: Props) {
   const { t } = useI18n();
   const ready = !!p.status?.reachable && !!p.status.initialized;
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-kraken-line bg-kraken-panel px-3">
+    <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-kraken-line bg-kraken-panel px-3 py-1.5">
       <div className="flex items-center gap-2 pr-2">
         <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
           <path d="M11 7v18M11 16c0-4 10-3 10-9" stroke="#2dd4bf" strokeWidth="2.5" fill="none" strokeLinecap="round" />
@@ -139,24 +139,24 @@ export function TopBar(p: Props) {
         <Camera size={15} />
       </button>
       <button
-        className="btn px-2 min-[1760px]:px-3"
+        className="btn px-2 min-[2100px]:px-3"
         onClick={p.onCompareSnapshot}
         disabled={!p.status?.reachable}
         title={t('topBar.compareSnapshot')}
         aria-label={t('topBar.compareSnapshot')}
       >
         <GitCompare size={15} />
-        <span className="hidden min-[1760px]:inline">{t('topBar.compareSnapshot')}</span>
+        <span className="hidden min-[2100px]:inline">{t('topBar.compareSnapshot')}</span>
       </button>
       <button
-        className="btn px-2 min-[1600px]:px-3"
+        className="btn px-2 min-[2200px]:px-3"
         onClick={p.onMatrix}
         disabled={p.environments.length === 0}
         title={t('topBar.matrix')}
         aria-label={t('topBar.matrix')}
       >
         <LayoutGrid size={15} />
-        <span className="hidden min-[1600px]:inline">{t('topBar.matrix')}</span>
+        <span className="hidden min-[2200px]:inline">{t('topBar.matrix')}</span>
       </button>
       <button
         className="btn px-2"
@@ -188,7 +188,7 @@ export function TopBar(p: Props) {
       <span className="mx-0.5 h-6 w-px bg-kraken-line" aria-hidden="true" />
       <button className="btn btn-ghost px-2" onClick={p.onDocs} title={t('docs.title')} aria-label={t('topBar.docs')}>
         <BookOpen size={15} />
-        <span className="hidden min-[1800px]:inline">{t('topBar.docs').replace(/^📖\s*/u, '')}</span>
+        <span className="hidden min-[2350px]:inline">{t('topBar.docs').replace(/^📖\s*/u, '')}</span>
       </button>
       <LanguageSwitch />
       <button className="btn btn-ghost px-2" onClick={p.onAbout} title={t('topBar.about')} aria-label={t('topBar.about')}>
