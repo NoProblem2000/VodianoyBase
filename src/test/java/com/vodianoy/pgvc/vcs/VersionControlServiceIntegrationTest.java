@@ -14,6 +14,7 @@ import com.vodianoy.pgvc.environment.Environment;
 import com.vodianoy.pgvc.environment.EnvironmentManagerService;
 import com.vodianoy.pgvc.introspection.PostgresSchemaIntrospector;
 import com.vodianoy.pgvc.model.schema.DatabaseSnapshot;
+import com.vodianoy.pgvc.model.schema.FunctionModel;
 import com.vodianoy.pgvc.model.schema.TableModel;
 import com.vodianoy.pgvc.storage.CommitNode;
 import com.vodianoy.pgvc.storage.PgVcStorageService;
@@ -560,7 +561,7 @@ class VersionControlServiceIntegrationTest {
     }
 
     @Test
-    void partialCommitRefusesToLeaveAManualEnumValueUnselected() throws Exception {
+    void partialCommitLeavesAnUnselectedEnumValueInTheWorkingTree() throws Exception {
         baseline();
         vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Enum", "alice",
                 "CREATE TYPE sales.partial_state AS ENUM ('a');", null, false));
@@ -569,15 +570,147 @@ class VersionControlServiceIntegrationTest {
         List<ChangeItem> changes = vc.getWorkingTreeStatus("dev").diff().getChanges();
         String head = storage.getHead("dev").orElseThrow();
 
-        assertThatThrownBy(() -> vc.commitWorkingTree("dev", new CommitRequest("Partial enum", "alice", null, null,
-                head, null, List.of(indexOf(changes, "sales.partial_enum_other")), changes.size())))
-                .isInstanceOfSatisfying(ApiException.class, e -> {
-                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
-                    assertThat(e.getMessage()).contains("sales.partial_state");
-                });
-        assertThat(storage.getHead("dev")).contains(head);
+        CommitResult result = vc.commitWorkingTree("dev", new CommitRequest("Partial enum", "alice", null, null,
+                head, null, List.of(indexOf(changes, "sales.partial_enum_other")), changes.size()));
+        assertThat(result.changes()).extracting(ChangeItem::getObjectName).containsExactly("sales.partial_enum_other");
+        assertThat(result.remainingChanges()).isEqualTo(1);
+        assertThat(vc.getCommit("dev", result.commit().hash()).schemaSnapshot()
+                .getEnumTypes().get("sales.partial_state").getValues()).containsExactly("a");
+        assertThat(introspector.introspect("dev").getEnumTypes().get("sales.partial_state").getValues())
+                .containsExactly("a", "b");
         assertThat(vc.getWorkingTreeStatus("dev").diff().getChanges()).extracting(ChangeItem::getObjectName)
-                .contains("sales.partial_state", "sales.partial_enum_other");
+                .containsExactly("sales.partial_state");
+    }
+
+    @Test
+    void partialCommitRevertsUnselectedFunctionViewSequenceAndEnumOnlyInTheSnapshot() throws Exception {
+        baseline();
+        CommitNode headCommit = vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Routines for partial commit",
+                "alice", "CREATE FUNCTION sales.partial_fn(v integer) RETURNS integer LANGUAGE sql AS 'SELECT $1';\n"
+                        + "CREATE VIEW sales.partial_view AS SELECT 1 AS value;\n"
+                        + "CREATE SEQUENCE sales.partial_seq;\n"
+                        + "CREATE TYPE sales.partial_enum AS ENUM ('a');", null, false)).commit();
+        DatabaseSnapshot head = vc.getCommit("dev", headCommit.hash()).schemaSnapshot();
+        FunctionModel baseFunction = head.getFunctions().values().stream()
+                .filter(f -> "partial_fn".equals(f.getName())).findFirst().orElseThrow();
+        String functionKey = baseFunction.getKey();
+
+        sql(DEV, "CREATE OR REPLACE FUNCTION sales.partial_fn(v integer) RETURNS integer LANGUAGE sql AS 'SELECT $1 + 1'");
+        sql(DEV, "CREATE OR REPLACE VIEW sales.partial_view AS SELECT 2 AS value");
+        sql(DEV, "ALTER SEQUENCE sales.partial_seq INCREMENT BY 5");
+        sql(DEV, "ALTER TYPE sales.partial_enum ADD VALUE 'b'");
+        sql(DEV, "CREATE TABLE sales.partial_objects_selected (id int PRIMARY KEY)");
+
+        WorkingTreeStatus wt = vc.getWorkingTreeStatus("dev");
+        List<ChangeItem> changes = wt.diff().getChanges();
+        assertThat(changes).extracting(ChangeItem::getObjectName)
+                .contains(functionKey, "sales.partial_view", "sales.partial_seq", "sales.partial_enum",
+                        "sales.partial_objects_selected");
+        CommitResult result = vc.commitWorkingTree("dev", new CommitRequest("Only the new table", "alice",
+                null, null, wt.head(), null, List.of(indexOf(changes, "sales.partial_objects_selected")),
+                changes.size()));
+
+        assertThat(result.changes()).extracting(ChangeItem::getObjectName)
+                .containsExactly("sales.partial_objects_selected");
+        assertThat(result.remainingChanges()).isEqualTo(4);
+        DatabaseSnapshot committed = vc.getCommit("dev", result.commit().hash()).schemaSnapshot();
+        assertThat(committed.getFunctions().get(functionKey).getDefinition()).isEqualTo(baseFunction.getDefinition());
+        assertThat(committed.getViews().get("sales.partial_view").getDefinition())
+                .isEqualTo(head.getViews().get("sales.partial_view").getDefinition());
+        assertThat(committed.getSequences().get("sales.partial_seq").getIncrementBy())
+                .isEqualTo(head.getSequences().get("sales.partial_seq").getIncrementBy());
+        assertThat(committed.getEnumTypes().get("sales.partial_enum").getValues()).containsExactly("a");
+        assertThat(committed.getTables()).containsKey("sales.partial_objects_selected");
+
+        DatabaseSnapshot live = introspector.introspect("dev");
+        assertThat(live.getFunctions().get(functionKey).getDefinition()).isNotEqualTo(baseFunction.getDefinition());
+        assertThat(live.getViews().get("sales.partial_view").getDefinition())
+                .isNotEqualTo(head.getViews().get("sales.partial_view").getDefinition());
+        assertThat(live.getSequences().get("sales.partial_seq").getIncrementBy()).isEqualTo(5);
+        assertThat(live.getEnumTypes().get("sales.partial_enum").getValues()).containsExactly("a", "b");
+        assertThat(vc.getWorkingTreeStatus("dev").diff().getChanges()).extracting(ChangeItem::getObjectName)
+                .containsExactlyInAnyOrder(functionKey, "sales.partial_view", "sales.partial_seq",
+                        "sales.partial_enum");
+
+        CommitResult rest = vc.commitWorkingTree("dev", new CommitRequest("Commit the types and routines", "alice",
+                null, null, result.commit().hash(), null, null, 4));
+        assertThat(rest.remainingChanges()).isZero();
+        assertThat(vc.getWorkingTreeStatus("dev").diff().isHasChanges()).isFalse();
+    }
+
+    @Test
+    void partialCommitDoesNotTakeLocksForUnselectedStructuralChanges() throws Exception {
+        baseline();
+        sql(DEV, "CREATE TABLE sales.partial_lock_selected (id int PRIMARY KEY)");
+        sql(DEV, "CREATE TABLE sales.partial_lock_unselected (id int PRIMARY KEY)");
+        WorkingTreeStatus wt = vc.getWorkingTreeStatus("dev");
+        List<ChangeItem> changes = wt.diff().getChanges();
+        assertThat(changes).extracting(ChangeItem::getObjectName)
+                .containsExactlyInAnyOrder("sales.partial_lock_selected", "sales.partial_lock_unselected");
+
+        try (Connection locker = DriverManager.getConnection(url(DEV), USER, PASSWORD)) {
+            locker.setAutoCommit(false);
+            try (Statement st = locker.createStatement()) {
+                st.execute("LOCK TABLE sales.partial_lock_unselected IN ACCESS SHARE MODE");
+            }
+            CommitResult result = vc.commitWorkingTree("dev", new CommitRequest("Only the unlocked table", "alice",
+                    null, null, wt.head(), null, List.of(indexOf(changes, "sales.partial_lock_selected")),
+                    changes.size()));
+            assertThat(result.changes()).extracting(ChangeItem::getObjectName)
+                    .containsExactly("sales.partial_lock_selected");
+            assertThat(result.remainingChanges()).isEqualTo(1);
+            assertThat(vc.getCommit("dev", result.commit().hash()).schemaSnapshot().getTables())
+                    .containsKey("sales.partial_lock_selected")
+                    .doesNotContainKey("sales.partial_lock_unselected");
+            assertThat(introspector.introspect("dev").getTables())
+                    .containsKeys("sales.partial_lock_selected", "sales.partial_lock_unselected");
+            locker.rollback();
+        }
+        assertThat(vc.getWorkingTreeStatus("dev").diff().getChanges()).extracting(ChangeItem::getObjectName)
+                .containsExactly("sales.partial_lock_unselected");
+        CommitResult rest = vc.commitWorkingTree("dev", new CommitRequest("Commit the other table", "alice",
+                null, null, storage.getHead("dev").orElseThrow(), null, null, 1));
+        assertThat(rest.remainingChanges()).isZero();
+        assertThat(vc.getWorkingTreeStatus("dev").diff().isHasChanges()).isFalse();
+    }
+
+    @Test
+    void partialCommitRestoresUnselectedDroppedTableAndColumnOnlyInTheSnapshot() throws Exception {
+        baseline();
+        vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Rows for partial drops", "alice",
+                "CREATE TABLE sales.partial_dropped_table (id int PRIMARY KEY);\n"
+                        + "CREATE TABLE sales.partial_dropped_column (id int PRIMARY KEY, legacy text NOT NULL);\n"
+                        + "INSERT INTO sales.partial_dropped_column VALUES (1, 'keep');", null, false));
+        sql(DEV, "DROP TABLE sales.partial_dropped_table");
+        sql(DEV, "ALTER TABLE sales.partial_dropped_column DROP COLUMN legacy");
+        sql(DEV, "CREATE TABLE sales.partial_drops_selected (id int PRIMARY KEY)");
+
+        WorkingTreeStatus wt = vc.getWorkingTreeStatus("dev");
+        List<ChangeItem> changes = wt.diff().getChanges();
+        assertThat(changes).extracting(ChangeItem::getObjectName)
+                .containsExactlyInAnyOrder("sales.partial_dropped_table",
+                        "sales.partial_dropped_column.legacy", "sales.partial_drops_selected");
+        CommitResult result = vc.commitWorkingTree("dev", new CommitRequest("Only the new table", "alice",
+                null, null, wt.head(), null, List.of(indexOf(changes, "sales.partial_drops_selected")),
+                changes.size()));
+
+        assertThat(result.changes()).extracting(ChangeItem::getObjectName)
+                .containsExactly("sales.partial_drops_selected");
+        assertThat(result.remainingChanges()).isEqualTo(2);
+        DatabaseSnapshot committed = vc.getCommit("dev", result.commit().hash()).schemaSnapshot();
+        assertThat(committed.getTables()).containsKey("sales.partial_dropped_table");
+        assertThat(committed.getTables().get("sales.partial_dropped_column").getColumns())
+                .containsKey("legacy");
+        assertThat(introspector.introspect("dev").getTables()).doesNotContainKey("sales.partial_dropped_table");
+        assertThat(introspector.introspect("dev").getTables().get("sales.partial_dropped_column").getColumns())
+                .doesNotContainKey("legacy");
+        assertThat(vc.getWorkingTreeStatus("dev").diff().getChanges()).extracting(ChangeItem::getObjectName)
+                .containsExactlyInAnyOrder("sales.partial_dropped_table", "sales.partial_dropped_column.legacy");
+
+        CommitResult rest = vc.commitWorkingTree("dev", new CommitRequest("Commit the drops", "alice",
+                null, null, result.commit().hash(), null, null, 2));
+        assertThat(rest.remainingChanges()).isZero();
+        assertThat(vc.getWorkingTreeStatus("dev").diff().isHasChanges()).isFalse();
     }
 
     private static int indexOf(List<ChangeItem> changes, String name) {

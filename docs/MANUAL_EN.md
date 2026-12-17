@@ -1,6 +1,6 @@
 # VodianoyBase — User and Architecture Manual
 
-Version 1.9.16. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
+Version 1.9.17. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
 Russian): [TECHNICAL.ru.md](TECHNICAL.ru.md).
 
 The same manual is built into the UI: the **📖 Docs** button in the top bar (works offline — on an isolated site the
@@ -159,7 +159,7 @@ same hash** in every database — that is how the graph knows where each environ
 
 ### 2.1. First start
 
-1. **Start the application:** `java -jar VodianoyBase-1.9.16.jar` and open http://localhost:8765.
+1. **Start the application:** `java -jar VodianoyBase-1.9.17.jar` and open http://localhost:8765.
 2. **Add an environment:** **Environments → Add environment**: name, badge color, **Host**, **Port**, user, password
    → **Load databases**. The databases of the server (with comments) appear on the left, the schemas of the
    picked database on the right: tick the ones to track or keep **All schemas** (schemas created later are tracked
@@ -203,17 +203,15 @@ graph TD
    not execute anything.
 4. **Choose what to commit (optional).** Tick changes in the list. With nothing ticked all changes are committed; with
    only some ticked only they are committed and the rest stay in the Working Tree. For a partial commit the UP / DOWN
-   SQL is generated from the selected changes; edits on the SQL tabs are not used. A partial commit does not check the
-   live rows against unselected changes: e.g. if only some `DROP NOT NULL` columns are ticked, the rest may contain
-   NULL and stay uncommitted.
+   SQL is generated from the selected changes; edits on the SQL tabs are not used. A partial commit executes no SQL
+   against the schema and takes no table locks: it only assembles a snapshot from HEAD and the live schema. It does not
+   wait for busy tables and does not check live rows against unselected changes: e.g. if only some `DROP NOT NULL`
+   columns are ticked, the rest may contain NULL and stay uncommitted.
 5. **Commit:** press **Commit Changes…**, fill in **Author**, **Commit summary** (one line, shown in the graph) and
    optionally **Commit description** (details, ticket number; line breaks are kept), then **Commit Changes** (or
    Ctrl+Enter). `HEAD` moves. On a full commit the DDL log is cleared; on a partial commit it stays because it still
    describes the remaining uncommitted changes. The description is shown in the commit panel and in the tooltip when
    hovering over the commit in the graph.
-
-> **Tip.** If an unselected change has no automatic rollback SQL (for example an added ENUM value), the partial commit
-> is refused: select that change too or handle it separately.
 
 > **Warning.** When a table, partition or column was already dropped in the live database (e.g. in DBeaver), the
 > Working Tree marks it **💀 Data ALREADY lost in DB**: its rows are gone for good, and **Discard All Changes (Reset to
@@ -615,7 +613,7 @@ applied.
 | Initialize: "needs a SUPERUSER" | a superuser initializes once; afterwards an ordinary role is enough |
 | DDL does not appear in the log | check the triggers: `SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'pgvc%';` (`D` = disabled: `ALTER EVENT TRIGGER pgvc_ddl_trigger ENABLE;`) |
 | "Cannot connect" | JDBC URL, network, `pg_hba.conf`; **Test connection** shows the driver error |
-| Port 8765 is busy | `java -jar VodianoyBase-1.9.16.jar --server.port=9000` |
+| Port 8765 is busy | `java -jar VodianoyBase-1.9.17.jar --server.port=9000` |
 | The UI must be opened from another machine | `--server.address=0.0.0.0` (the UI has no authentication — internal networks only) |
 
 ### 5.4. Manual changes to the `_pgvc` schema
