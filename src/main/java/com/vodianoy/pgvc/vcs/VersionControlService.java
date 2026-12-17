@@ -25,6 +25,11 @@ import com.vodianoy.pgvc.safety.MigrationSafetyAnalyzer;
 import com.vodianoy.pgvc.safety.SqlSafetyReport;
 import com.vodianoy.pgvc.introspection.PostgresSchemaIntrospector;
 import com.vodianoy.pgvc.model.schema.DatabaseSnapshot;
+import com.vodianoy.pgvc.model.schema.ColumnModel;
+import com.vodianoy.pgvc.model.schema.ConstraintModel;
+import com.vodianoy.pgvc.model.schema.IndexModel;
+import com.vodianoy.pgvc.model.schema.TableModel;
+import com.vodianoy.pgvc.model.schema.ViewModel;
 import com.vodianoy.pgvc.storage.AuditLogEntry;
 import com.vodianoy.pgvc.storage.CommitNode;
 import com.vodianoy.pgvc.storage.CommitRecord;
@@ -261,9 +266,10 @@ public class VersionControlService {
      * Records the live schema as a new commit on top of HEAD. With {@code changeIndexes} empty / null all changes are
      * recorded and the UP / DOWN SQL from the request are stored as they are (the user may have edited them); blank
      * values are replaced with the generated scripts. With a non-empty selection only those changes become the commit:
-     * the live schema is never changed, and the unselected changes stay in the Working Tree. That partial snapshot is
-     * obtained by reverting the unselected changes inside a savepoint, introspecting the intermediate schema and
-     * rolling the savepoint back.
+     * the live schema is never changed, and the unselected changes stay in the Working Tree. Structural unselected
+     * changes are reverted inside a savepoint, the intermediate schema is introspected and the savepoint is rolled
+     * back; column / constraint / index metadata of unselected changes is put back into that snapshot straight from
+     * HEAD, because its reverse DDL may validate the live data (see {@link #restoresBaseStateInSnapshot(ChangeItem)}).
      */
     public CommitResult commitWorkingTree(String envId, CommitRequest request) {
         String message = requireMessage(request.message());
@@ -322,9 +328,12 @@ public class VersionControlService {
     }
 
     /**
-     * Commits only the selected changes. The unselected reverse SQL runs in a savepoint, the schema of that
-     * intermediate state is introspected and the savepoint is rolled back, so the live database never changes. The
-     * commit snapshot is that intermediate schema; everything still different from it stays in the Working Tree.
+     * Commits only the selected changes. The structural unselected reverse SQL runs in a savepoint, the schema of that
+     * intermediate state is introspected and the savepoint is rolled back, so the live database never changes. Column,
+     * constraint and index metadata of unselected changes is restored in that snapshot from HEAD without executing
+     * its reverse DDL: for example the reverse of DROP NOT NULL is SET NOT NULL, which would fail when the live column
+     * already contains NULLs - data the user explicitly leaves uncommitted. The commit snapshot is the resulting
+     * schema; everything still different from it stays in the Working Tree.
      */
     private CommitResult commitSelectedChanges(String envId, String head, DatabaseSnapshot base,
                                                DatabaseSnapshot live, CommitRequest request, String message,
@@ -335,6 +344,8 @@ public class VersionControlService {
             throw ApiException.conflict("commit.changesMoved", envId, totalChanges, full.getChanges().size());
         }
         Set<Integer> unselected = new LinkedHashSet<>();
+        Set<Integer> sqlUnselected = new LinkedHashSet<>();
+        Set<Integer> snapshotOnly = new LinkedHashSet<>();
         for (int i = 0; i < full.getChanges().size(); i++) {
             if (selected.contains(i)) {
                 continue;
@@ -344,14 +355,23 @@ public class VersionControlService {
                 throw ApiException.conflict("commit.partialNotRevertable", item.getObjectName());
             }
             unselected.add(i);
+            if (restoresBaseStateInSnapshot(item)) {
+                snapshotOnly.add(i);
+            } else {
+                sqlUnselected.add(i);
+            }
         }
-        String revertSql = SchemaDiffEngine.assemble(full.getDownStatements(), unselected);
-        if (SqlScripts.statements(revertSql).isEmpty()) {
+        String revertSql = SchemaDiffEngine.assemble(full.getDownStatements(), sqlUnselected);
+        boolean hasRevertSql = !SqlScripts.statements(revertSql).isEmpty();
+        if (!hasRevertSql && snapshotOnly.isEmpty()) {
             throw ApiException.conflict("commit.partialNotRevertable",
                     full.getChanges().get(unselected.iterator().next()).getObjectName());
         }
 
-        DatabaseSnapshot staged = stagedSnapshot(envId, revertSql);
+        DatabaseSnapshot staged = hasRevertSql ? stagedSnapshot(envId, revertSql) : live;
+        if (!snapshotOnly.isEmpty()) {
+            staged = restoreSnapshotFields(staged, base, live, full, snapshotOnly);
+        }
         SchemaDiffResult committed = diffEngine.diff(base, staged, null, DiffMode.RECORDED);
         if (!committed.isHasChanges()) {
             throw ApiException.badRequest("commit.nothing");
@@ -398,6 +418,217 @@ public class VersionControlService {
             }
             throw e;
         }
+    }
+
+    /**
+     * Whether the inverse of an unselected change must be applied to the partial snapshot directly from HEAD instead
+     * of running its reverse SQL. Adding a NOT NULL / CHECK / UNIQUE / foreign key back or converting a column type
+     * validates the live data - but that data belongs to the change the user leaves
+     * uncommitted, so a partial commit must not fail because of its values. For example the reverse of
+     * {@code DROP NOT NULL} is {@code SET NOT NULL}, which fails when the live column already contains NULLs.
+     */
+    private static boolean restoresBaseStateInSnapshot(ChangeItem item) {
+        return switch (item.getObjectType()) {
+            case COLUMN -> item.getChangeType() == ChangeType.MODIFIED;
+            case CONSTRAINT, INDEX ->
+                    item.getChangeType() == ChangeType.DELETED || item.getChangeType() == ChangeType.MODIFIED;
+            default -> false;
+        };
+    }
+
+    /**
+     * Puts the HEAD state of the snapshot-patched unselected changes into the intermediate snapshot. {@code staged}
+     * is not modified: a deep copy is returned, so the live snapshot remains untouched.
+     */
+    private DatabaseSnapshot restoreSnapshotFields(DatabaseSnapshot staged, DatabaseSnapshot base,
+                                                   DatabaseSnapshot live, SchemaDiffResult full,
+                                                   Set<Integer> snapshotOnly) {
+        DatabaseSnapshot out = parseSnapshot(toJson(staged));
+        for (int index : snapshotOnly) {
+            ChangeItem item = full.getChanges().get(index);
+            switch (item.getObjectType()) {
+                case COLUMN -> restoreColumn(out, base, live, item);
+                case CONSTRAINT -> restoreConstraint(out, base, live, item);
+                case INDEX -> restoreIndex(out, base, live, item);
+                default -> throw new IllegalStateException("Cannot restore " + item.getObjectType()
+                        + " in the partial commit snapshot: " + item.getObjectName());
+            }
+        }
+        return out;
+    }
+
+    private static void restoreColumn(DatabaseSnapshot staged, DatabaseSnapshot base, DatabaseSnapshot live,
+                                      ChangeItem item) {
+        TableModel liveTable = live.getTables().get(item.getRootName());
+        TableModel baseTable = baseTableFor(base, liveTable, item.getRootName());
+        TableModel stagedTable = stagedTableFor(staged, item, liveTable, baseTable);
+        String name = underRoot(item);
+        if (baseTable == null || stagedTable == null) {
+            throw new IllegalStateException("Cannot restore column in the partial snapshot: " + item.getObjectName());
+        }
+        ColumnModel baseColumn = baseTable.getColumns().get(name);
+        ColumnModel liveColumn = liveTable == null ? null : liveTable.getColumns().get(name);
+        if (baseColumn == null && liveColumn != null) {
+            baseColumn = columnByAttnum(baseTable, liveColumn.getAttnum());
+        }
+        ColumnModel stagedColumn = liveColumn == null ? null : columnByAttnum(stagedTable, liveColumn.getAttnum());
+        if (stagedColumn == null) {
+            stagedColumn = stagedTable.getColumns().get(name);
+        }
+        if (baseColumn == null || stagedColumn == null) {
+            throw new IllegalStateException("Cannot restore column in the partial snapshot: " + item.getObjectName());
+        }
+        ColumnModel restored = stagedColumn.toBuilder()
+                .dataType(baseColumn.getDataType())
+                .collation(baseColumn.getCollation())
+                .nullable(baseColumn.isNullable())
+                .defaultValue(baseColumn.getDefaultValue())
+                .identityGeneration(baseColumn.getIdentityGeneration())
+                .generatedExpression(baseColumn.getGeneratedExpression())
+                .build();
+        stagedTable.getColumns().put(stagedColumn.getName(), restored);
+    }
+
+    private static void restoreConstraint(DatabaseSnapshot staged, DatabaseSnapshot base, DatabaseSnapshot live,
+                                          ChangeItem item) {
+        TableModel liveTable = live.getTables().get(item.getRootName());
+        TableModel baseTable = baseTableFor(base, liveTable, item.getRootName());
+        TableModel stagedTable = stagedTableFor(staged, item, liveTable, baseTable);
+        String name = underRoot(item);
+        if (baseTable == null || stagedTable == null) {
+            throw new IllegalStateException("Cannot restore constraint in the partial snapshot: " + item.getObjectName());
+        }
+        ConstraintModel baseConstraint = baseTable.getConstraints().get(name);
+        if (baseConstraint == null && liveTable != null) {
+            ConstraintModel liveConstraint = liveTable.getConstraints().get(name);
+            if (liveConstraint != null) {
+                for (ConstraintModel constraint : baseTable.getConstraints().values()) {
+                    if (constraint.getOid() == liveConstraint.getOid()) {
+                        baseConstraint = constraint;
+                        break;
+                    }
+                }
+            }
+        }
+        if (baseConstraint == null) {
+            throw new IllegalStateException("Cannot find HEAD constraint: " + item.getObjectName());
+        }
+        if (!baseConstraint.getName().equals(name)) {
+            stagedTable.getConstraints().remove(name);
+        }
+        stagedTable.getConstraints().put(baseConstraint.getName(), baseConstraint.toBuilder().build());
+    }
+
+    private static void restoreIndex(DatabaseSnapshot staged, DatabaseSnapshot base, DatabaseSnapshot live,
+                                     ChangeItem item) {
+        String name = afterLastDot(item.getObjectName());
+        if (item.getRootType() == ObjectType.VIEW) {
+            ViewModel baseView = base.getViews().get(item.getRootName());
+            ViewModel stagedView = staged.getViews().get(item.getRootName());
+            if (baseView == null || stagedView == null) {
+                throw new IllegalStateException("Cannot restore index in the partial snapshot: " + item.getObjectName());
+            }
+            IndexModel baseIndex = baseView.getIndexes().get(name);
+            if (baseIndex == null) {
+                throw new IllegalStateException("Cannot find HEAD index: " + item.getObjectName());
+            }
+            putIndex(stagedView.getIndexes(), baseIndex);
+            return;
+        }
+        TableModel liveTable = live.getTables().get(item.getRootName());
+        TableModel baseTable = baseTableFor(base, liveTable, item.getRootName());
+        TableModel stagedTable = stagedTableFor(staged, item, liveTable, baseTable);
+        if (baseTable == null || stagedTable == null) {
+            throw new IllegalStateException("Cannot restore index in the partial snapshot: " + item.getObjectName());
+        }
+        IndexModel baseIndex = baseTable.getIndexes().get(name);
+        if (baseIndex == null && liveTable != null) {
+            IndexModel liveIndex = liveTable.getIndexes().get(name);
+            if (liveIndex != null) {
+                baseIndex = indexByOid(baseTable, liveIndex.getOid());
+            }
+        }
+        if (baseIndex == null) {
+            throw new IllegalStateException("Cannot find HEAD index: " + item.getObjectName());
+        }
+        putIndex(stagedTable.getIndexes(), baseIndex);
+    }
+
+    private static void putIndex(Map<String, IndexModel> indexes, IndexModel baseIndex) {
+        indexes.entrySet().removeIf(e -> e.getKey().equals(baseIndex.getName())
+                || (baseIndex.getOid() != 0 && e.getValue().getOid() == baseIndex.getOid()));
+        indexes.put(baseIndex.getName(), baseIndex.toBuilder().build());
+    }
+
+    private static IndexModel indexByOid(TableModel table, long oid) {
+        for (IndexModel index : table.getIndexes().values()) {
+            if (index.getOid() == oid) {
+                return index;
+            }
+        }
+        return null;
+    }
+
+    private static TableModel baseTableFor(DatabaseSnapshot base, TableModel liveTable, String rootName) {
+        if (liveTable != null) {
+            TableModel byOid = tableByOid(base, liveTable.getOid());
+            if (byOid != null) {
+                return byOid;
+            }
+        }
+        return base.getTables().get(rootName);
+    }
+
+    private static TableModel stagedTableFor(DatabaseSnapshot staged, ChangeItem item, TableModel liveTable,
+                                             TableModel baseTable) {
+        if (liveTable != null) {
+            TableModel byOid = tableByOid(staged, liveTable.getOid());
+            if (byOid != null) {
+                return byOid;
+            }
+        }
+        if (baseTable != null) {
+            TableModel byOid = tableByOid(staged, baseTable.getOid());
+            if (byOid != null) {
+                return byOid;
+            }
+        }
+        TableModel byName = staged.getTables().get(item.getRootName());
+        if (byName != null) {
+            return byName;
+        }
+        return baseTable == null ? null : staged.getTables().get(baseTable.getQualifiedName());
+    }
+
+    private static TableModel tableByOid(DatabaseSnapshot snapshot, long oid) {
+        for (TableModel table : snapshot.getTables().values()) {
+            if (table.getOid() == oid) {
+                return table;
+            }
+        }
+        return null;
+    }
+
+    private static ColumnModel columnByAttnum(TableModel table, int attnum) {
+        for (ColumnModel column : table.getColumns().values()) {
+            if (column.getAttnum() == attnum) {
+                return column;
+            }
+        }
+        return null;
+    }
+
+    private static String underRoot(ChangeItem item) {
+        String prefix = item.getRootName() + ".";
+        if (item.getObjectName().startsWith(prefix)) {
+            return item.getObjectName().substring(prefix.length());
+        }
+        return afterLastDot(item.getObjectName());
+    }
+
+    private static String afterLastDot(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot < 0 ? name : name.substring(dot + 1);
     }
 
     // ------------------------------------------------------------------ Mode B
