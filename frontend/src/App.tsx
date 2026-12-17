@@ -94,9 +94,9 @@ function Workspace() {
     : null;
 
   function rollbackBlockedReason(commit: GraphCommit): string | null {
-    if (!activeEnv || !ready) return t('app.rollbackUnavailable');
+    if (!activeEnv || !ready || !activeHead) return t('app.rollbackUnavailable');
     if (commit.hash === activeHead) return t('app.rollbackAlreadyHere', { name: activeEnv.name });
-    if (!activeAncestors.has(commit.hash)) return t('app.rollbackNotAncestor', { name: activeEnv.name });
+    if (!commit.environments.includes(activeEnv.id)) return t('app.rollbackNotLocal', { name: activeEnv.name });
     return null;
   }
 

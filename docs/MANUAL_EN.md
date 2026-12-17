@@ -1,6 +1,6 @@
 # VodianoyBase — User and Architecture Manual
 
-Version 1.9.11. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
+Version 1.9.12. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
 Russian): [TECHNICAL.ru.md](TECHNICAL.ru.md).
 
 The same manual is built into the UI: the **📖 Docs** button in the top bar (works offline — on an isolated site the
@@ -159,7 +159,7 @@ same hash** in every database — that is how the graph knows where each environ
 
 ### 2.1. First start
 
-1. **Start the application:** `java -jar VodianoyBase-1.9.11.jar` and open http://localhost:8765.
+1. **Start the application:** `java -jar VodianoyBase-1.9.12.jar` and open http://localhost:8765.
 2. **Add an environment:** **Environments → Add environment**: name, badge color, **Host**, **Port**, user, password
    → **Load databases**. The databases of the server (with comments) appear on the left, the schemas of the
    picked database on the right: tick the ones to track or keep **All schemas** (schemas created later are tracked
@@ -328,20 +328,25 @@ all environments are merged by hash.
   badge** in the graph (tooltip "Double click — switch to environment …"). The Working Tree, Schema Explorer and DDL
   log show the selected database; the badge of the active one reads "● DEV". Next to the selector — the quick picker
   of the tracked schemas of the active database; next to Refresh — how long it took ("Refreshed in 120 ms").
-- **Moving a database to another line** is not one button (it would set the schema to an arbitrary commit). The
-  sequence is:
-  1. **Rollback** to the common ancestor (the commit where the lines fork);
-  2. **Sync / Push** from the environment whose line has the wanted commit: the missing commits are applied.
+- **Moving a database to another line** is possible when the wanted commit is already in the local history of the
+  environment: select it and press **Rollback DB to here** — this is a hard reset, the schema and data become those of
+  its snapshot. If the wanted line's commit is not in the local history, the sequence is: 1) **Rollback** to the common
+  ancestor; 2) **Sync / Push** from the environment whose line has the wanted commit.
 - **When environments diverged** (`Diverged`), a push is not possible. Decide whose line is right: roll back the extra
   commits and push the right ones, or link the environment to the other history (**Link**, section
   [4.2](#42-method-1-online-sync--push)).
 
 ### 3.3. Rolling a database back to a commit
 
-1. **Select a commit** in the graph — an ancestor of the current `HEAD` of the active environment.
-2. **Press Rollback DB to here.** The rollback script opens: the `down_sql` of every commit after the selected one,
-   newest first. It can be edited.
-3. **Confirm with Roll back database.** Script, verification and the `HEAD` move are one transaction.
+1. **Select a commit** in the graph — it must be in the local history of the active environment. It may be an ancestor
+   of the current `HEAD` or a commit of another local line (for example, an abandoned branch).
+2. **Press Rollback DB to here.** The hard-reset script opens (`git reset --hard`). For an ancestor it is the `down_sql`
+   of the commits after the selected one, newest first. For a commit of another line the script first reverts the current
+   branch to the common ancestor (`down_sql`), then applies the commits of the target line (`up_sql`, oldest first). It
+   can be edited.
+3. **Confirm with Roll back database.** Script, the check "schema = snapshot of the selected commit" and the `HEAD` move
+   are one transaction. This is a hard reset: the database becomes the snapshot of the selected commit. To keep the
+   changes as uncommitted, use the branch-only reset below.
 
 ```mermaid
 sequenceDiagram
@@ -363,7 +368,8 @@ sequenceDiagram
 > **Tip.** With uncommitted changes in the database the rollback is refused. Commit or discard them first, or enable
 > "Allow uncommitted changes".
 
-**Rolling the branch back while keeping the changes (git reset --soft).** To go to a previous commit without reverting
+**Rolling the branch back while keeping the changes (git reset --soft).** Unlike the hard reset above, the database is
+not changed. To go to a previous commit without reverting
 anything in the database, right-click the commit → **Roll back branch to here (no DB changes)…**. The target may be an
 earlier commit of the current branch or a commit of its local abandoned line (it must be in the local history of the
 environment). The dialog lists the commits that leave the branch and those that enter from another line.
@@ -596,7 +602,7 @@ applied.
 | Initialize: "needs a SUPERUSER" | a superuser initializes once; afterwards an ordinary role is enough |
 | DDL does not appear in the log | check the triggers: `SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'pgvc%';` (`D` = disabled: `ALTER EVENT TRIGGER pgvc_ddl_trigger ENABLE;`) |
 | "Cannot connect" | JDBC URL, network, `pg_hba.conf`; **Test connection** shows the driver error |
-| Port 8765 is busy | `java -jar VodianoyBase-1.9.11.jar --server.port=9000` |
+| Port 8765 is busy | `java -jar VodianoyBase-1.9.12.jar --server.port=9000` |
 | The UI must be opened from another machine | `--server.address=0.0.0.0` (the UI has no authentication — internal networks only) |
 
 ### 5.4. Manual changes to the `_pgvc` schema

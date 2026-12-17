@@ -204,6 +204,7 @@ class VersionControlServiceIntegrationTest {
         // ---- rollback
         RollbackPlan plan = vc.getRollbackPlan("dev", c1.hash());
         assertThat(plan.commitsToRevert()).extracting(CommitNode::hash).containsExactly(c3.hash(), c2.hash());
+        assertThat(plan.commitsToApply()).isEmpty();
         assertThat(plan.rollbackSql()).contains("-- >>> revert").contains("DROP TABLE sales.audit;");
 
         assertThatThrownBy(() -> vc.rollbackToCommit("dev", c1.hash(), "SELECT 1;"))
@@ -218,6 +219,7 @@ class VersionControlServiceIntegrationTest {
         RollbackResult rolledBack = vc.rollbackToCommit("dev", c1.hash(), null);
         assertThat(rolledBack.verified()).isTrue();
         assertThat(rolledBack.revertedCommits()).hasSize(2);
+        assertThat(rolledBack.appliedCommits()).isEmpty();
         assertThat(storage.getHead("dev")).contains(c1.hash());
         assertThat(storage.readAuditLog("dev")).isEmpty();
         assertThat(vc.getWorkingTreeStatus("dev").diff().isHasChanges()).isFalse();
@@ -228,8 +230,9 @@ class VersionControlServiceIntegrationTest {
         CommitNode branch = vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Branch", "carol",
                 "ALTER TABLE sales.orders ADD COLUMN coupon text;", null, false)).commit();
         assertThat(branch.parentHash()).isEqualTo(c1.hash());
-        assertThatThrownBy(() -> vc.getRollbackPlan("dev", c3.hash()))
-                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getMessage()).contains("not an ancestor"));
+        RollbackPlan crossLine = vc.getRollbackPlan("dev", c3.hash());
+        assertThat(crossLine.commitsToRevert()).extracting(CommitNode::hash).containsExactly(branch.hash());
+        assertThat(crossLine.commitsToApply()).extracting(CommitNode::hash).containsExactly(c2.hash(), c3.hash());
     }
 
     @Test
@@ -244,6 +247,61 @@ class VersionControlServiceIntegrationTest {
         CommitResult next = vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("next", "bob",
                 "ALTER TABLE sales.orders ADD COLUMN coupon text;", null, false));
         assertThat(next.changes()).extracting(ChangeItem::getObjectName).containsExactly("sales.orders.coupon");
+    }
+
+    @Test
+    void hardResetToAnotherLineRevertsAndAppliesCommits() {
+        CommitNode c1 = baseline();
+        CommitNode c2 = vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Line A1", "alice",
+                "CREATE TABLE sales.line_a (id int PRIMARY KEY);", null, false)).commit();
+        CommitNode c3 = vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Line A2", "alice",
+                "CREATE TABLE sales.line_b (id int PRIMARY KEY);", null, false)).commit();
+        // move the active line back to the fork and create another line
+        vc.rollbackToCommit("dev", c1.hash(), null);
+        assertThat(storage.getHead("dev")).contains(c1.hash());
+        CommitNode d2 = vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Line B1", "bob",
+                "CREATE TABLE sales.line_c (id int PRIMARY KEY);", null, false)).commit();
+        assertThat(d2.parentHash()).isEqualTo(c1.hash());
+
+        RollbackPlan plan = vc.getRollbackPlan("dev", c3.hash());
+        assertThat(plan.commitsToRevert()).extracting(CommitNode::hash).containsExactly(d2.hash());
+        assertThat(plan.commitsToApply()).extracting(CommitNode::hash).containsExactly(c2.hash(), c3.hash());
+        assertThat(plan.rollbackSql())
+                .contains("-- >>> revert " + d2.hash().substring(0, 7))
+                .contains("-- >>> apply " + c2.hash().substring(0, 7))
+                .contains("-- >>> apply " + c3.hash().substring(0, 7))
+                .contains("DROP TABLE sales.line_c")
+                .contains("CREATE TABLE sales.line_a")
+                .contains("CREATE TABLE sales.line_b");
+
+        RollbackResult reset = vc.rollbackToCommit("dev", c3.hash(), null);
+        assertThat(reset.verified()).isTrue();
+        assertThat(reset.revertedCommits()).extracting(CommitNode::hash).containsExactly(d2.hash());
+        assertThat(reset.appliedCommits()).extracting(CommitNode::hash).containsExactly(c2.hash(), c3.hash());
+        assertThat(storage.getHead("dev")).contains(c3.hash());
+        assertThat(introspector.introspect("dev").getTables())
+                .containsKey("sales.line_a")
+                .containsKey("sales.line_b")
+                .doesNotContainKey("sales.line_c");
+        assertThat(vc.getWorkingTreeStatus("dev").diff().isHasChanges()).isFalse();
+        // both lines stay in the local history
+        assertThat(storage.getCommitGraph("dev").commits()).extracting(CommitNode::hash)
+                .contains(c1.hash(), c2.hash(), c3.hash(), d2.hash());
+
+        // a target ahead of the current HEAD: no reverts, only the target commit is applied
+        vc.rollbackToCommit("dev", c2.hash(), null);
+        RollbackPlan forward = vc.getRollbackPlan("dev", c3.hash());
+        assertThat(forward.commitsToRevert()).isEmpty();
+        assertThat(forward.commitsToApply()).extracting(CommitNode::hash).containsExactly(c3.hash());
+        RollbackResult forwardReset = vc.rollbackToCommit("dev", c3.hash(), null);
+        assertThat(forwardReset.verified()).isTrue();
+        assertThat(forwardReset.revertedCommits()).isEmpty();
+        assertThat(forwardReset.appliedCommits()).extracting(CommitNode::hash).containsExactly(c3.hash());
+        assertThat(storage.getHead("dev")).contains(c3.hash());
+        assertThat(introspector.introspect("dev").getTables())
+                .containsKey("sales.line_a")
+                .containsKey("sales.line_b")
+                .doesNotContainKey("sales.line_c");
     }
 
     @Test

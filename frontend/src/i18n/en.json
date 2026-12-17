@@ -178,7 +178,7 @@
     "inspectorHint": "Select the working tree to review and commit changes, or a commit to see its SQL, export it or roll back to it.",
     "rollbackUnavailable": "The active environment is not available",
     "rollbackAlreadyHere": "{{name}} is already at this commit",
-    "rollbackNotAncestor": "Not an earlier commit of the history of {{name}}",
+    "rollbackNotLocal": "The commit is not in the local history of {{name}}: sync or link the environment first",
     "resizeInspector": "Drag to resize the panel · double-click: default width",
     "inspector": "Inspector",
     "revertUnavailable": "Revert needs a reachable environment with version control and commits",
@@ -341,8 +341,12 @@
     "confirm": "Roll back database",
     "rollingBack": "Rolling back…",
     "warning": "Reverts {{commits}} on {{env}}. Dropped tables and columns lose their data. The commits stay in the history; HEAD moves to {{hash}}.",
+    "warningOtherLine": "Hard reset of {{env}} to {{hash}}: {{reverts}} are reverted (leaving the branch) and {{applies}} are applied (from the target line). Dropped tables and columns lose their data. The commits stay in the history; HEAD moves to {{hash}}.",
+    "revertsTitle": "Reverted (leaving the branch):",
+    "appliesTitle": "Applied (from the target line):",
     "script": "Rollback script",
-    "done": "{{env}} rolled back to {{hash}} ({{commits}} reverted)"
+    "done": "{{env}} rolled back to {{hash}} ({{commits}} reverted)",
+    "doneWithApply": "{{env}} hard reset to {{hash}} (reverted: {{reverts}}; applied: {{applies}})"
   },
   "softReset": {
     "title": "Move the branch to a commit",

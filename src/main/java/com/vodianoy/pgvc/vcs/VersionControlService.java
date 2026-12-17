@@ -492,7 +492,8 @@ public class VersionControlService {
     }
 
     /**
-     * Executes the down_sql of every commit after {@code targetHash} (newest first) - or the user's
+     * Hard reset of the database to {@code targetHash}: executes the down_sql of the current branch back to the common
+     * ancestor and (for a target on another line) the up_sql of the target line - or the user's
      * {@code customRollbackSql} - in one transaction, checks that the schema now equals the snapshot of the target
      * commit, moves HEAD to the target and clears the audit log. Any error or mismatch rolls everything back.
      */
@@ -509,7 +510,7 @@ public class VersionControlService {
             storage.lockHistory(envId);
             String head = storage.getHead(envId).orElseThrow(() ->
                     ApiException.conflict("rollback.noCommits", envId));
-            List<CommitRecord> chain = chainToAncestor(envId, head, request.targetHash());
+            RollbackPlan plan = rollbackPlan(envId, head, request.targetHash());
             CommitRecord target = storage.requireCommit(envId, request.targetHash());
 
             if (!request.allowDirty()) {
@@ -519,7 +520,7 @@ public class VersionControlService {
                 }
             }
 
-            String sql = isBlank(request.customRollbackSql()) ? rollbackSql(chain) : request.customRollbackSql();
+            String sql = isBlank(request.customRollbackSql()) ? plan.rollbackSql() : request.customRollbackSql();
             // a rollback is one transaction: CONCURRENTLY statements run as plain ones
             runner.execute(envId, TransactionalScript.of(sql).sql(), timeouts);
 
@@ -535,16 +536,15 @@ public class VersionControlService {
             storage.setHead(envId, target.getHash());
             storage.clearAuditLog(envId);
             log.info("Rolled back {} from {} to {}", envId, shortHash(head), shortHash(target.getHash()));
-            return new RollbackResult(head, target.getHash(), chain.stream().map(CommitRecord::toNode).toList(), sql, verify);
+            return new RollbackResult(head, target.getHash(), plan.commitsToRevert(), sql, verify, plan.commitsToApply());
         });
     }
 
-    /** The down_sql chain a rollback to {@code targetHash} would execute (for review / editing in the UI). */
+    /** The down_sql of the current branch and up_sql of the target line a hard reset would execute. */
     public RollbackPlan getRollbackPlan(String envId, String targetHash) {
         String head = storage.getHead(envId).orElseThrow(() ->
                 ApiException.conflict("rollback.noCommits", envId));
-        List<CommitRecord> chain = chainToAncestor(envId, head, targetHash);
-        return new RollbackPlan(head, targetHash, chain.stream().map(CommitRecord::toNode).toList(), rollbackSql(chain));
+        return rollbackPlan(envId, head, targetHash);
     }
 
     // ------------------------------------------------------------------ soft reset of the branch (keep the schema)
@@ -1119,8 +1119,11 @@ public class VersionControlService {
 
     // ------------------------------------------------------------------ helpers
 
-    /** Commits from HEAD (inclusive) down to the target (exclusive), newest first. */
-    private List<CommitRecord> chainToAncestor(String envId, String head, String targetHash) {
+    /**
+     * Path of a hard reset: the current branch reverts to the common ancestor with the target, then the target line's
+     * commits are applied. For an ancestor target only the reverts remain.
+     */
+    private RollbackPlan rollbackPlan(String envId, String head, String targetHash) {
         if (targetHash == null || targetHash.isBlank()) {
             throw ApiException.badRequest("rollback.targetRequired");
         }
@@ -1128,14 +1131,22 @@ public class VersionControlService {
             throw ApiException.badRequest("rollback.alreadyAt", shortHash(targetHash));
         }
         storage.requireCommit(envId, targetHash);
-        List<CommitRecord> chain;
-        try {
-            chain = new ArrayList<>(history.range(envId, targetHash, head));
-        } catch (ApiException e) {
-            throw ApiException.conflict("rollback.notAncestor", shortHash(targetHash), shortHash(head));
+        Set<String> headAncestors = history.ancestors(envId, head);
+        List<CommitRecord> revert;
+        List<CommitRecord> apply = List.of();
+        if (headAncestors.contains(targetHash)) {
+            revert = new ArrayList<>(history.range(envId, targetHash, head));
+            Collections.reverse(revert);
+        } else {
+            Set<String> targetAncestors = history.ancestors(envId, targetHash);
+            String common = headAncestors.stream().filter(targetAncestors::contains).findFirst().orElse(null);
+            revert = new ArrayList<>(history.range(envId, common, head));
+            Collections.reverse(revert);
+            apply = new ArrayList<>(history.range(envId, common, targetHash));
         }
-        Collections.reverse(chain);
-        return chain;
+        String sql = rollbackSql(revert) + applySql(apply);
+        return new RollbackPlan(head, targetHash, revert.stream().map(CommitRecord::toNode).toList(), sql,
+                apply.stream().map(CommitRecord::toNode).toList());
     }
 
     private static String rollbackSql(List<CommitRecord> chainNewestFirst) {
@@ -1144,6 +1155,16 @@ public class VersionControlService {
             sb.append("-- >>> revert ").append(shortHash(c.getHash())).append(": ")
                     .append(c.getMessage().replaceAll("[\\r\\n]+", " ")).append('\n');
             sb.append(c.getDownSql().strip()).append("\n\n");
+        }
+        return sb.toString();
+    }
+
+    private static String applySql(List<CommitRecord> chainOldestFirst) {
+        StringBuilder sb = new StringBuilder();
+        for (CommitRecord c : chainOldestFirst) {
+            sb.append("-- >>> apply ").append(shortHash(c.getHash())).append(": ")
+                    .append(c.getMessage().replaceAll("[\\r\\n]+", " ")).append('\n');
+            sb.append(c.getUpSql().strip()).append("\n\n");
         }
         return sb.toString();
     }
