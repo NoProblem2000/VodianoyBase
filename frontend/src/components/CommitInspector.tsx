@@ -1,8 +1,21 @@
 import { useEffect, useState } from 'react';
-import { Copy, Download, FileDown, RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  FileDown,
+  FolderTree,
+  List,
+  RotateCcw,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
 import { api } from '../api/client';
 import type { AuditLogEntry, CommitDetails, EnvironmentHead, GraphCommit, SchemaDiffResult } from '../api/types';
+import { groupChanges } from '../lib/changeGroups';
 import { formatDate, shortHash, timeOfDay } from '../lib/format';
+import { loadSetting, saveSetting } from '../lib/storage';
 import { EnvBadge } from './Badges';
 import { ChangeList } from './ChangeList';
 import { SqlEditor } from './SqlEditor';
@@ -29,6 +42,7 @@ interface Props {
 }
 
 type Tab = 'changes' | 'up' | 'down' | 'snapshot' | 'ddl';
+const CHANGE_GROUPING_KEY = 'pgvc.changeGrouping';
 
 export function CommitInspector(p: Props) {
   const { t, locale } = useI18n();
@@ -36,6 +50,12 @@ export function CommitInspector(p: Props) {
   const [changes, setChanges] = useState<SchemaDiffResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('changes');
+  const [grouped, setGrouped] = useState(() => loadSetting(CHANGE_GROUPING_KEY, 'grouped') !== 'flat');
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    saveSetting(CHANGE_GROUPING_KEY, grouped ? 'grouped' : 'flat');
+  }, [grouped]);
 
   useEffect(() => {
     let cancelled = false;
@@ -56,6 +76,19 @@ export function CommitInspector(p: Props) {
   }, [p.sourceEnvId, p.commit.hash]);
 
   const ddl: AuditLogEntry[] = Array.isArray(details?.ddlLogHistory) ? (details!.ddlLogHistory as AuditLogEntry[]) : [];
+  const commitChanges = changes?.changes ?? [];
+  const collapsibleGroupKeys = grouped
+    ? groupChanges(commitChanges).filter((g) => g.indexes.length > 1).map((g) => g.key)
+    : [];
+  const allGroupsCollapsed = collapsibleGroupKeys.length > 0
+    && collapsibleGroupKeys.every((key) => collapsedGroups.has(key));
+
+  function toggleAllGroups() {
+    const next = new Set(collapsedGroups);
+    collapsibleGroupKeys.forEach((key) => (allGroupsCollapsed ? next.delete(key) : next.add(key)));
+    setCollapsedGroups(next);
+  }
+
   const message = p.commit.message.split('\n');
   // older commits kept details in further lines of the message
   const description = [message.slice(1).join('\n').trim(), (details?.description ?? p.commit.description ?? '').trim()]
@@ -120,8 +153,68 @@ export function CommitInspector(p: Props) {
         {error && <p className="m-4 rounded-md border border-red-800 bg-red-950/40 px-3 py-2 text-red-200">{error}</p>}
         {!error && !details && <p className="p-4 text-gray-500">{t('commit.loading')}</p>}
         {details && tab === 'changes' && (
-          <div className="absolute inset-0 overflow-auto px-3 py-1">
-            <ChangeList changes={changes?.changes ?? []} emptyText={t('commit.noChanges')} />
+          <div className="absolute inset-0 flex flex-col">
+            {commitChanges.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-kraken-line/60 px-3 py-2">
+                <span className="flex-1" />
+                <div
+                  className="flex overflow-hidden rounded-md border border-kraken-line"
+                  role="group"
+                  aria-label={t('workingTree.grouping')}
+                >
+                  <button
+                    type="button"
+                    className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] ${
+                      !grouped
+                        ? 'bg-teal-500/20 text-teal-200'
+                        : 'text-gray-400 hover:bg-kraken-hover hover:text-gray-200'
+                    }`}
+                    onClick={() => setGrouped(false)}
+                    aria-pressed={!grouped}
+                    title={t('workingTree.flatList')}
+                    aria-label={t('workingTree.flatList')}
+                  >
+                    <List size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`flex items-center gap-1 border-l border-kraken-line px-1.5 py-0.5 text-[11px] ${
+                      grouped
+                        ? 'bg-teal-500/20 text-teal-200'
+                        : 'text-gray-400 hover:bg-kraken-hover hover:text-gray-200'
+                    }`}
+                    onClick={() => setGrouped(true)}
+                    aria-pressed={grouped}
+                    title={t('workingTree.groupByEntity')}
+                    aria-label={t('workingTree.groupByEntity')}
+                  >
+                    <FolderTree size={12} />
+                  </button>
+                </div>
+                {grouped && collapsibleGroupKeys.length > 0 && (
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 rounded-md border border-kraken-line px-1.5 py-0.5 text-[11px] text-gray-400 hover:bg-kraken-hover hover:text-gray-100"
+                    onClick={toggleAllGroups}
+                    title={allGroupsCollapsed ? t('workingTree.expandAllGroups') : t('workingTree.collapseAllGroups')}
+                    aria-label={allGroupsCollapsed ? t('workingTree.expandAllGroups') : t('workingTree.collapseAllGroups')}
+                    data-testid="commit-toggle-all-groups"
+                  >
+                    {allGroupsCollapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+                    {allGroupsCollapsed ? t('workingTree.expandAllGroups') : t('workingTree.collapseAllGroups')}
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="min-h-0 flex-1 overflow-auto px-3 py-1">
+              <ChangeList
+                changes={commitChanges}
+                emptyText={t('commit.noChanges')}
+                grouped={grouped}
+                collapsedGroups={collapsedGroups}
+                onCollapsedGroupsChange={setCollapsedGroups}
+              />
+            </div>
           </div>
         )}
         {details && tab === 'up' && <SqlEditor value={details.upSql} readOnly />}

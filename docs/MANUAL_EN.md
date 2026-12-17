@@ -1,6 +1,6 @@
 # VodianoyBase — User and Architecture Manual
 
-Version 1.9.13. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
+Version 1.9.14. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
 Russian): [TECHNICAL.ru.md](TECHNICAL.ru.md).
 
 The same manual is built into the UI: the **📖 Docs** button in the top bar (works offline — on an isolated site the
@@ -159,7 +159,7 @@ same hash** in every database — that is how the graph knows where each environ
 
 ### 2.1. First start
 
-1. **Start the application:** `java -jar VodianoyBase-1.9.13.jar` and open http://localhost:8765.
+1. **Start the application:** `java -jar VodianoyBase-1.9.14.jar` and open http://localhost:8765.
 2. **Add an environment:** **Environments → Add environment**: name, badge color, **Host**, **Port**, user, password
    → **Load databases**. The databases of the server (with comments) appear on the left, the schemas of the
    picked database on the right: tick the ones to track or keep **All schemas** (schemas created later are tracked
@@ -229,6 +229,10 @@ added, modified and deleted, a click on the header collapses the group. An expan
 Zero-downtime pattern (UP)**, **DOWN** and **⚡ Zero-downtime rollback pattern (DOWN)** (foreign keys and CHECKs are
 re-added as `NOT VALID` + `VALIDATE CONSTRAINT`, indexes `CONCURRENTLY`), each with **📋 Copy SQL** (the
 `-- pgvc:step` lines are not copied). **⚡ Use in Editor** puts both patterns into the UP SQL and DOWN SQL tabs.
+
+The same grouping is available on the **Changes** tab of the committed commit panel: groups can be collapsed one by one
+or with **Collapse all / Expand all**, and there is a flat-list switch. The chosen view is remembered and shared with the
+Working Tree.
 
 > **Warning.** After `CREATE TABLE mdc.t (LIKE scada.t INCLUDING ALL)` the `id` column of the new table keeps taking
 > numbers from `scada.t_id_seq`. The Working Tree shows "⚠️ Column id of mdc.t uses the sequence of another schema
@@ -609,7 +613,7 @@ applied.
 | Initialize: "needs a SUPERUSER" | a superuser initializes once; afterwards an ordinary role is enough |
 | DDL does not appear in the log | check the triggers: `SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'pgvc%';` (`D` = disabled: `ALTER EVENT TRIGGER pgvc_ddl_trigger ENABLE;`) |
 | "Cannot connect" | JDBC URL, network, `pg_hba.conf`; **Test connection** shows the driver error |
-| Port 8765 is busy | `java -jar VodianoyBase-1.9.13.jar --server.port=9000` |
+| Port 8765 is busy | `java -jar VodianoyBase-1.9.14.jar --server.port=9000` |
 | The UI must be opened from another machine | `--server.address=0.0.0.0` (the UI has no authentication — internal networks only) |
 
 ### 5.4. Manual changes to the `_pgvc` schema
