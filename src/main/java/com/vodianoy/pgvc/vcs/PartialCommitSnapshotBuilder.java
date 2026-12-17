@@ -39,11 +39,25 @@ import java.util.function.Function;
  */
 final class PartialCommitSnapshotBuilder {
 
-    private PartialCommitSnapshotBuilder() {
+    /**
+     * OIDs are only comparable inside one database of one environment. HEAD snapshots of a linked environment can
+     * come from another database, so the same builder object may hold OIDs that collide with unrelated live tables.
+     */
+    private final boolean sameDb;
+
+    private PartialCommitSnapshotBuilder(boolean sameDb) {
+        this.sameDb = sameDb;
     }
 
     static DatabaseSnapshot build(DatabaseSnapshot base, DatabaseSnapshot live, SchemaDiffResult full,
                                   Set<Integer> selected) {
+        return new PartialCommitSnapshotBuilder(
+                DatabaseSnapshot.sameDatabase(base.getSourceDatabaseId(), live.getSourceDatabaseId()))
+                .run(base, live, full, selected);
+    }
+
+    private DatabaseSnapshot run(DatabaseSnapshot base, DatabaseSnapshot live, SchemaDiffResult full,
+                                 Set<Integer> selected) {
         DatabaseSnapshot out = copySnapshot(live);
         List<ChangeItem> changes = full.getChanges();
         for (int i = 0; i < changes.size(); i++) {
@@ -85,7 +99,7 @@ final class PartialCommitSnapshotBuilder {
 
     // ------------------------------------------------------------------ schemas and extensions
 
-    private static void revertSchema(DatabaseSnapshot out, ChangeItem item) {
+    private void revertSchema(DatabaseSnapshot out, ChangeItem item) {
         switch (item.getChangeType()) {
             case ADDED -> out.getSchemas().remove(item.getObjectName());
             case DELETED -> {
@@ -98,7 +112,7 @@ final class PartialCommitSnapshotBuilder {
         }
     }
 
-    private static void revertExtension(DatabaseSnapshot out, DatabaseSnapshot base, ChangeItem item) {
+    private void revertExtension(DatabaseSnapshot out, DatabaseSnapshot base, ChangeItem item) {
         String name = item.getObjectName();
         switch (item.getChangeType()) {
             case ADDED -> out.getExtensions().remove(name);
@@ -122,7 +136,7 @@ final class PartialCommitSnapshotBuilder {
 
     // ------------------------------------------------------------------ tables
 
-    private static void revertTable(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertTable(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                     ChangeItem item) {
         if (item.getPairKey() != null && item.getPairKey().startsWith("table-recreate")) {
             revertTableRecreation(out, base, live, item);
@@ -165,7 +179,7 @@ final class PartialCommitSnapshotBuilder {
         }
     }
 
-    private static void revertTableRecreation(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertTableRecreation(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                               ChangeItem item) {
         TableModel liveRoot = live.getTables().get(item.getRootName());
         TableModel baseRoot = baseTableFor(base, liveRoot, item.getRootName());
@@ -183,7 +197,7 @@ final class PartialCommitSnapshotBuilder {
         }
     }
 
-    private static Set<String> subtreeKeys(DatabaseSnapshot snapshot, TableModel root) {
+    private Set<String> subtreeKeys(DatabaseSnapshot snapshot, TableModel root) {
         Set<String> keys = new LinkedHashSet<>();
         Deque<String> queue = new ArrayDeque<>();
         queue.add(root.getQualifiedName());
@@ -201,14 +215,16 @@ final class PartialCommitSnapshotBuilder {
         return keys;
     }
 
-    private static void removeTable(DatabaseSnapshot out, TableModel liveTable) {
-        out.getTables().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), liveTable.getOid()));
+    private void removeTable(DatabaseSnapshot out, TableModel liveTable) {
+        if (sameDb) {
+            out.getTables().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), liveTable.getOid()));
+        }
         out.getTables().remove(liveTable.getQualifiedName());
     }
 
     // ------------------------------------------------------------------ columns
 
-    private static void revertColumn(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertColumn(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                      ChangeItem item) {
         TableModel liveTable = live.getTables().get(item.getRootName());
         TableModel baseTable = baseTableFor(base, liveTable, item.getRootName());
@@ -219,7 +235,7 @@ final class PartialCommitSnapshotBuilder {
         String name = underRoot(item);
         ColumnModel liveColumn = liveTable == null ? null : liveTable.getColumns().get(name);
         ColumnModel baseColumn = baseTable == null ? null : baseTable.getColumns().get(name);
-        if (baseColumn == null && baseTable != null && liveColumn != null) {
+        if (baseColumn == null && identityComparable(liveTable, baseTable) && liveColumn != null) {
             baseColumn = columnByAttnum(baseTable, liveColumn.getAttnum());
         }
         ColumnModel stagedColumn = liveColumn == null ? null : columnByAttnum(staged, liveColumn.getAttnum());
@@ -271,7 +287,7 @@ final class PartialCommitSnapshotBuilder {
         }
     }
 
-    private static void normalizeColumns(TableModel table) {
+    private void normalizeColumns(TableModel table) {
         List<ColumnModel> columns = new ArrayList<>(table.getColumns().values());
         columns.sort(Comparator.comparingInt(ColumnModel::getAttnum));
         Map<String, ColumnModel> sorted = new LinkedHashMap<>();
@@ -283,7 +299,7 @@ final class PartialCommitSnapshotBuilder {
 
     // ------------------------------------------------------------------ constraints, indexes, triggers
 
-    private static void revertConstraint(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertConstraint(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                          ChangeItem item) {
         TableModel liveTable = live.getTables().get(item.getRootName());
         TableModel baseTable = baseTableFor(base, liveTable, item.getRootName());
@@ -303,7 +319,7 @@ final class PartialCommitSnapshotBuilder {
             return;
         }
         ConstraintModel baseConstraint = baseTable == null ? null : baseTable.getConstraints().get(name);
-        if (baseConstraint == null && baseTable != null && liveConstraint != null) {
+        if (baseConstraint == null && identityComparable(liveTable, baseTable) && liveConstraint != null) {
             baseConstraint = constraintByOid(baseTable, liveConstraint.getOid());
         }
         if (baseConstraint == null) {
@@ -314,11 +330,11 @@ final class PartialCommitSnapshotBuilder {
         staged.getConstraints().entrySet().removeIf(e -> e.getKey().equals(name)
                 || e.getKey().equals(headConstraint.getName())
                 || (liveItem != null && sameOid(e.getValue().getOid(), liveItem.getOid()))
-                || sameOid(e.getValue().getOid(), headConstraint.getOid()));
+                || (sameDb && sameOid(e.getValue().getOid(), headConstraint.getOid())));
         staged.getConstraints().put(headConstraint.getName(), headConstraint.toBuilder().build());
     }
 
-    private static void revertIndex(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertIndex(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                     ChangeItem item) {
         String name = afterLastDot(item.getObjectName());
         if (item.getRootType() == ObjectType.VIEW) {
@@ -334,7 +350,8 @@ final class PartialCommitSnapshotBuilder {
                 return;
             }
             IndexModel baseIndex = baseView == null ? null : baseView.getIndexes().get(name);
-            if (baseIndex == null && baseView != null && liveIndex != null) {
+            if (baseIndex == null && sameDb && liveView != null && baseView != null
+                    && sameOid(liveView.getOid(), baseView.getOid()) && liveIndex != null) {
                 baseIndex = indexByOid(baseView.getIndexes(), liveIndex.getOid());
             }
             if (baseIndex == null) {
@@ -356,7 +373,7 @@ final class PartialCommitSnapshotBuilder {
             return;
         }
         IndexModel baseIndex = baseTable == null ? null : baseTable.getIndexes().get(name);
-        if (baseIndex == null && baseTable != null && liveIndex != null) {
+        if (baseIndex == null && identityComparable(liveTable, baseTable) && liveIndex != null) {
             baseIndex = indexByOid(baseTable.getIndexes(), liveIndex.getOid());
         }
         if (baseIndex == null) {
@@ -366,7 +383,7 @@ final class PartialCommitSnapshotBuilder {
         putIndex(staged.getIndexes(), baseIndex);
     }
 
-    private static void revertTrigger(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertTrigger(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                       ChangeItem item) {
         TableModel liveTable = live.getTables().get(item.getRootName());
         TableModel baseTable = baseTableFor(base, liveTable, item.getRootName());
@@ -386,7 +403,7 @@ final class PartialCommitSnapshotBuilder {
             return;
         }
         TriggerModel baseTrigger = baseTable == null ? null : baseTable.getTriggers().get(name);
-        if (baseTrigger == null && baseTable != null && liveTrigger != null) {
+        if (baseTrigger == null && identityComparable(liveTable, baseTable) && liveTrigger != null) {
             baseTrigger = triggerByOid(baseTable, liveTrigger.getOid());
         }
         if (baseTrigger == null) {
@@ -397,28 +414,28 @@ final class PartialCommitSnapshotBuilder {
         staged.getTriggers().entrySet().removeIf(e -> e.getKey().equals(name)
                 || e.getKey().equals(headTrigger.getName())
                 || (liveItem != null && sameOid(e.getValue().getOid(), liveItem.getOid()))
-                || sameOid(e.getValue().getOid(), headTrigger.getOid()));
+                || (sameDb && sameOid(e.getValue().getOid(), headTrigger.getOid())));
         staged.getTriggers().put(headTrigger.getName(), headTrigger.toBuilder().build());
     }
 
-    private static void removeIndex(Map<String, IndexModel> indexes, String name, IndexModel liveIndex) {
+    private void removeIndex(Map<String, IndexModel> indexes, String name, IndexModel liveIndex) {
         indexes.entrySet().removeIf(e -> e.getKey().equals(name)
                 || (liveIndex != null && sameOid(e.getValue().getOid(), liveIndex.getOid())));
     }
 
-    private static void putIndex(Map<String, IndexModel> indexes, IndexModel baseIndex) {
+    private void putIndex(Map<String, IndexModel> indexes, IndexModel baseIndex) {
         indexes.entrySet().removeIf(e -> e.getKey().equals(baseIndex.getName())
-                || sameOid(e.getValue().getOid(), baseIndex.getOid()));
+                || (sameDb && sameOid(e.getValue().getOid(), baseIndex.getOid())));
         indexes.put(baseIndex.getName(), baseIndex.toBuilder().build());
     }
 
     // ------------------------------------------------------------------ views, sequences, functions, enum types
 
-    private static void revertView(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertView(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                    ChangeItem item) {
         String root = item.getRootName();
         ViewModel liveView = live.getViews().get(root);
-        ViewModel baseView = baseViewFor(base, liveView, root);
+        ViewModel baseView = baseViewFor(base, liveView, item.getRootName());
         switch (item.getChangeType()) {
             case ADDED -> {
                 ViewModel staged = stagedViewFor(out, liveView, baseView, root);
@@ -451,21 +468,29 @@ final class PartialCommitSnapshotBuilder {
         }
     }
 
-    private static void removeView(DatabaseSnapshot out, ViewModel staged, String root, ViewModel liveView) {
-        if (staged != null) {
-            out.getViews().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), staged.getOid()));
-        }
-        if (liveView != null) {
-            out.getViews().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), liveView.getOid()));
+    private void removeView(DatabaseSnapshot out, ViewModel staged, String root, ViewModel liveView) {
+        if (sameDb) {
+            if (staged != null) {
+                out.getViews().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), staged.getOid()));
+            }
+            if (liveView != null) {
+                out.getViews().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), liveView.getOid()));
+            }
         }
         out.getViews().remove(root);
+        if (staged != null) {
+            out.getViews().remove(staged.getQualifiedName());
+        }
+        if (liveView != null) {
+            out.getViews().remove(liveView.getQualifiedName());
+        }
     }
 
-    private static void revertSequence(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertSequence(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                        ChangeItem item) {
         String root = item.getRootName();
         SequenceModel liveSequence = live.getSequences().get(root);
-        SequenceModel baseSequence = baseSequenceFor(base, liveSequence, root);
+        SequenceModel baseSequence = baseSequenceFor(base, liveSequence, item.getRootName());
         switch (item.getChangeType()) {
             case ADDED -> removeSequence(out, stagedSequenceFor(out, liveSequence, baseSequence, root), root, liveSequence);
             case DELETED -> {
@@ -502,22 +527,30 @@ final class PartialCommitSnapshotBuilder {
         }
     }
 
-    private static void removeSequence(DatabaseSnapshot out, SequenceModel staged, String root,
+    private void removeSequence(DatabaseSnapshot out, SequenceModel staged, String root,
                                        SequenceModel liveSequence) {
-        if (staged != null) {
-            out.getSequences().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), staged.getOid()));
-        }
-        if (liveSequence != null) {
-            out.getSequences().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), liveSequence.getOid()));
+        if (sameDb) {
+            if (staged != null) {
+                out.getSequences().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), staged.getOid()));
+            }
+            if (liveSequence != null) {
+                out.getSequences().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), liveSequence.getOid()));
+            }
         }
         out.getSequences().remove(root);
+        if (staged != null) {
+            out.getSequences().remove(staged.getQualifiedName());
+        }
+        if (liveSequence != null) {
+            out.getSequences().remove(liveSequence.getQualifiedName());
+        }
     }
 
-    private static void revertFunction(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertFunction(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                        ChangeItem item) {
         String root = item.getRootName();
         FunctionModel liveFunction = live.getFunctions().get(root);
-        FunctionModel baseFunction = baseFunctionFor(base, liveFunction, root);
+        FunctionModel baseFunction = baseFunctionFor(base, liveFunction, item.getRootName());
         switch (item.getChangeType()) {
             case ADDED -> removeFunction(out, stagedFunctionFor(out, liveFunction, baseFunction, root), root, liveFunction);
             case DELETED -> {
@@ -558,22 +591,30 @@ final class PartialCommitSnapshotBuilder {
         }
     }
 
-    private static void removeFunction(DatabaseSnapshot out, FunctionModel staged, String root,
+    private void removeFunction(DatabaseSnapshot out, FunctionModel staged, String root,
                                        FunctionModel liveFunction) {
-        if (staged != null) {
-            out.getFunctions().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), staged.getOid()));
-        }
-        if (liveFunction != null) {
-            out.getFunctions().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), liveFunction.getOid()));
+        if (sameDb) {
+            if (staged != null) {
+                out.getFunctions().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), staged.getOid()));
+            }
+            if (liveFunction != null) {
+                out.getFunctions().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), liveFunction.getOid()));
+            }
         }
         out.getFunctions().remove(root);
+        if (staged != null) {
+            out.getFunctions().remove(staged.getKey());
+        }
+        if (liveFunction != null) {
+            out.getFunctions().remove(liveFunction.getKey());
+        }
     }
 
-    private static void revertType(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertType(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                    ChangeItem item) {
         String root = item.getRootName();
         EnumTypeModel liveType = live.getEnumTypes().get(root);
-        EnumTypeModel baseType = baseTypeFor(base, liveType, root);
+        EnumTypeModel baseType = baseTypeFor(base, liveType, item.getRootName());
         switch (item.getChangeType()) {
             case ADDED -> removeType(out, stagedTypeFor(out, liveType, baseType, root), root, liveType);
             case DELETED -> {
@@ -602,30 +643,38 @@ final class PartialCommitSnapshotBuilder {
         }
     }
 
-    private static void removeType(DatabaseSnapshot out, EnumTypeModel staged, String root,
+    private void removeType(DatabaseSnapshot out, EnumTypeModel staged, String root,
                                    EnumTypeModel liveType) {
-        if (staged != null) {
-            out.getEnumTypes().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), staged.getOid()));
-        }
-        if (liveType != null) {
-            out.getEnumTypes().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), liveType.getOid()));
+        if (sameDb) {
+            if (staged != null) {
+                out.getEnumTypes().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), staged.getOid()));
+            }
+            if (liveType != null) {
+                out.getEnumTypes().entrySet().removeIf(e -> sameOid(e.getValue().getOid(), liveType.getOid()));
+            }
         }
         out.getEnumTypes().remove(root);
+        if (staged != null) {
+            out.getEnumTypes().remove(staged.getQualifiedName());
+        }
+        if (liveType != null) {
+            out.getEnumTypes().remove(liveType.getQualifiedName());
+        }
     }
 
     // ------------------------------------------------------------------ comments and access
 
-    private static boolean isAccess(ChangeItem item) {
+    private boolean isAccess(ChangeItem item) {
         return item.getPairKey() != null && item.getPairKey().startsWith("access");
     }
 
-    private static void revertAccess(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertAccess(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                      ChangeItem item) {
         String root = item.getRootName();
         switch (item.getObjectType()) {
             case TABLE, PARTITION -> {
                 TableModel liveTable = live.getTables().get(root);
-                TableModel baseTable = baseTableFor(base, liveTable, root);
+                TableModel baseTable = baseTableFor(base, liveTable, item.getRootName());
                 TableModel staged = stagedTableFor(out, liveTable, baseTable, root);
                 if (staged != null && baseTable != null) {
                     staged.setOwner(baseTable.getOwner());
@@ -635,7 +684,7 @@ final class PartialCommitSnapshotBuilder {
             }
             case VIEW -> {
                 ViewModel liveView = live.getViews().get(root);
-                ViewModel baseView = baseViewFor(base, liveView, root);
+                ViewModel baseView = baseViewFor(base, liveView, item.getRootName());
                 ViewModel staged = stagedViewFor(out, liveView, baseView, root);
                 if (staged != null && baseView != null) {
                     staged.setOwner(baseView.getOwner());
@@ -644,7 +693,7 @@ final class PartialCommitSnapshotBuilder {
             }
             case SEQUENCE -> {
                 SequenceModel liveSequence = live.getSequences().get(root);
-                SequenceModel baseSequence = baseSequenceFor(base, liveSequence, root);
+                SequenceModel baseSequence = baseSequenceFor(base, liveSequence, item.getRootName());
                 SequenceModel staged = stagedSequenceFor(out, liveSequence, baseSequence, root);
                 if (staged != null && baseSequence != null) {
                     staged.setOwner(baseSequence.getOwner());
@@ -653,7 +702,7 @@ final class PartialCommitSnapshotBuilder {
             }
             case FUNCTION, PROCEDURE -> {
                 FunctionModel liveFunction = live.getFunctions().get(root);
-                FunctionModel baseFunction = baseFunctionFor(base, liveFunction, root);
+                FunctionModel baseFunction = baseFunctionFor(base, liveFunction, item.getRootName());
                 FunctionModel staged = stagedFunctionFor(out, liveFunction, baseFunction, root);
                 if (staged != null && baseFunction != null) {
                     staged.setOwner(baseFunction.getOwner());
@@ -662,7 +711,7 @@ final class PartialCommitSnapshotBuilder {
             }
             case TYPE -> {
                 EnumTypeModel liveType = live.getEnumTypes().get(root);
-                EnumTypeModel baseType = baseTypeFor(base, liveType, root);
+                EnumTypeModel baseType = baseTypeFor(base, liveType, item.getRootName());
                 EnumTypeModel staged = stagedTypeFor(out, liveType, baseType, root);
                 if (staged != null && baseType != null) {
                     staged.setOwner(baseType.getOwner());
@@ -672,13 +721,13 @@ final class PartialCommitSnapshotBuilder {
         }
     }
 
-    private static void revertComment(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void revertComment(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                       ChangeItem item) {
         String root = item.getRootName();
         switch (item.getRootType()) {
             case TABLE, PARTITION -> {
                 TableModel liveTable = live.getTables().get(root);
-                TableModel baseTable = baseTableFor(base, liveTable, root);
+                TableModel baseTable = baseTableFor(base, liveTable, item.getRootName());
                 TableModel staged = stagedTableFor(out, liveTable, baseTable, root);
                 if (staged == null || baseTable == null) {
                     return;
@@ -690,7 +739,7 @@ final class PartialCommitSnapshotBuilder {
                 String name = underRoot(item);
                 ColumnModel liveColumn = liveTable == null ? null : liveTable.getColumns().get(name);
                 ColumnModel baseColumn = baseTable.getColumns().get(name);
-                if (baseColumn == null && liveColumn != null) {
+                if (baseColumn == null && identityComparable(liveTable, baseTable) && liveColumn != null) {
                     baseColumn = columnByAttnum(baseTable, liveColumn.getAttnum());
                 }
                 ColumnModel stagedColumn = liveColumn == null ? null : columnByAttnum(staged, liveColumn.getAttnum());
@@ -704,7 +753,7 @@ final class PartialCommitSnapshotBuilder {
             }
             case VIEW -> {
                 ViewModel liveView = live.getViews().get(root);
-                ViewModel baseView = baseViewFor(base, liveView, root);
+                ViewModel baseView = baseViewFor(base, liveView, item.getRootName());
                 ViewModel staged = stagedViewFor(out, liveView, baseView, root);
                 if (staged != null && baseView != null) {
                     staged.setComment(baseView.getComment());
@@ -712,7 +761,7 @@ final class PartialCommitSnapshotBuilder {
             }
             case FUNCTION, PROCEDURE -> {
                 FunctionModel liveFunction = live.getFunctions().get(root);
-                FunctionModel baseFunction = baseFunctionFor(base, liveFunction, root);
+                FunctionModel baseFunction = baseFunctionFor(base, liveFunction, item.getRootName());
                 FunctionModel staged = stagedFunctionFor(out, liveFunction, baseFunction, root);
                 if (staged != null && baseFunction != null) {
                     staged.setComment(baseFunction.getComment());
@@ -720,7 +769,7 @@ final class PartialCommitSnapshotBuilder {
             }
             case TYPE -> {
                 EnumTypeModel liveType = live.getEnumTypes().get(root);
-                EnumTypeModel baseType = baseTypeFor(base, liveType, root);
+                EnumTypeModel baseType = baseTypeFor(base, liveType, item.getRootName());
                 EnumTypeModel staged = stagedTypeFor(out, liveType, baseType, root);
                 if (staged != null && baseType != null) {
                     staged.setComment(baseType.getComment());
@@ -732,7 +781,7 @@ final class PartialCommitSnapshotBuilder {
 
     // ------------------------------------------------------------------ reference data
 
-    private static void applyDataState(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
+    private void applyDataState(DatabaseSnapshot out, DatabaseSnapshot base, DatabaseSnapshot live,
                                        ChangeItem item, boolean selected) {
         TableModel liveTable = live.getTables().get(item.getRootName());
         TableModel baseTable = baseTableFor(base, liveTable, item.getRootName());
@@ -746,32 +795,54 @@ final class PartialCommitSnapshotBuilder {
 
     // ------------------------------------------------------------------ lookups
 
-    private static boolean sameOid(long a, long b) {
+    private boolean sameOid(long a, long b) {
         return a != 0 && a == b;
     }
 
-    private static TableModel baseTableFor(DatabaseSnapshot base, TableModel liveTable, String rootName) {
-        if (liveTable != null) {
+    private boolean identityComparable(TableModel liveTable, TableModel baseTable) {
+        return sameDb && liveTable != null && baseTable != null
+                && sameOid(liveTable.getOid(), baseTable.getOid());
+    }
+
+    private TableModel baseTableFor(DatabaseSnapshot base, TableModel liveTable, String rootName) {
+        if (sameDb && liveTable != null) {
             TableModel byOid = tableByOid(base, liveTable.getOid());
             if (byOid != null) {
                 return byOid;
             }
         }
-        return base.getTables().get(rootName);
+        TableModel byName = base.getTables().get(rootName);
+        if (byName != null || sameDb || liveTable == null) {
+            return byName;
+        }
+        // Without comparable OIDs the diff pairs a table moved to another schema by its unique unqualified name.
+        TableModel candidate = null;
+        for (TableModel table : base.getTables().values()) {
+            if (!table.getName().equals(liveTable.getName())) {
+                continue;
+            }
+            if (candidate != null) {
+                return null;
+            }
+            candidate = table;
+        }
+        return candidate;
     }
 
-    private static TableModel stagedTableFor(DatabaseSnapshot out, TableModel liveTable, TableModel baseTable,
+    private TableModel stagedTableFor(DatabaseSnapshot out, TableModel liveTable, TableModel baseTable,
                                              String rootName) {
-        if (liveTable != null) {
-            TableModel byOid = tableByOid(out, liveTable.getOid());
-            if (byOid != null) {
-                return byOid;
+        if (sameDb) {
+            if (liveTable != null) {
+                TableModel byOid = tableByOid(out, liveTable.getOid());
+                if (byOid != null) {
+                    return byOid;
+                }
             }
-        }
-        if (baseTable != null) {
-            TableModel byOid = tableByOid(out, baseTable.getOid());
-            if (byOid != null) {
-                return byOid;
+            if (baseTable != null) {
+                TableModel byOid = tableByOid(out, baseTable.getOid());
+                if (byOid != null) {
+                    return byOid;
+                }
             }
         }
         TableModel byName = out.getTables().get(rootName);
@@ -781,7 +852,7 @@ final class PartialCommitSnapshotBuilder {
         return baseTable == null ? null : out.getTables().get(baseTable.getQualifiedName());
     }
 
-    private static TableModel tableByOid(DatabaseSnapshot snapshot, long oid) {
+    private TableModel tableByOid(DatabaseSnapshot snapshot, long oid) {
         for (TableModel table : snapshot.getTables().values()) {
             if (sameOid(table.getOid(), oid)) {
                 return table;
@@ -790,7 +861,7 @@ final class PartialCommitSnapshotBuilder {
         return null;
     }
 
-    private static ColumnModel columnByAttnum(TableModel table, int attnum) {
+    private ColumnModel columnByAttnum(TableModel table, int attnum) {
         for (ColumnModel column : table.getColumns().values()) {
             if (column.getAttnum() == attnum) {
                 return column;
@@ -799,7 +870,7 @@ final class PartialCommitSnapshotBuilder {
         return null;
     }
 
-    private static ConstraintModel constraintByOid(TableModel table, long oid) {
+    private ConstraintModel constraintByOid(TableModel table, long oid) {
         for (ConstraintModel constraint : table.getConstraints().values()) {
             if (sameOid(constraint.getOid(), oid)) {
                 return constraint;
@@ -808,7 +879,7 @@ final class PartialCommitSnapshotBuilder {
         return null;
     }
 
-    private static TriggerModel triggerByOid(TableModel table, long oid) {
+    private TriggerModel triggerByOid(TableModel table, long oid) {
         for (TriggerModel trigger : table.getTriggers().values()) {
             if (sameOid(trigger.getOid(), oid)) {
                 return trigger;
@@ -817,7 +888,7 @@ final class PartialCommitSnapshotBuilder {
         return null;
     }
 
-    private static IndexModel indexByOid(Map<String, IndexModel> indexes, long oid) {
+    private IndexModel indexByOid(Map<String, IndexModel> indexes, long oid) {
         for (IndexModel index : indexes.values()) {
             if (sameOid(index.getOid(), oid)) {
                 return index;
@@ -826,30 +897,46 @@ final class PartialCommitSnapshotBuilder {
         return null;
     }
 
-    private static ViewModel baseViewFor(DatabaseSnapshot base, ViewModel liveView, String rootName) {
-        if (liveView != null) {
+    private ViewModel baseViewFor(DatabaseSnapshot base, ViewModel liveView, String rootName) {
+        if (sameDb && liveView != null) {
             for (ViewModel view : base.getViews().values()) {
                 if (sameOid(view.getOid(), liveView.getOid())) {
                     return view;
                 }
             }
         }
-        return base.getViews().get(rootName);
+        ViewModel byName = base.getViews().get(rootName);
+        if (byName != null || sameDb || liveView == null) {
+            return byName;
+        }
+        ViewModel candidate = null;
+        for (ViewModel view : base.getViews().values()) {
+            if (!view.getName().equals(liveView.getName())) {
+                continue;
+            }
+            if (candidate != null) {
+                return null;
+            }
+            candidate = view;
+        }
+        return candidate;
     }
 
-    private static ViewModel stagedViewFor(DatabaseSnapshot out, ViewModel liveView, ViewModel baseView,
+    private ViewModel stagedViewFor(DatabaseSnapshot out, ViewModel liveView, ViewModel baseView,
                                            String rootName) {
-        if (liveView != null) {
-            for (ViewModel view : out.getViews().values()) {
-                if (sameOid(view.getOid(), liveView.getOid())) {
-                    return view;
+        if (sameDb) {
+            if (liveView != null) {
+                for (ViewModel view : out.getViews().values()) {
+                    if (sameOid(view.getOid(), liveView.getOid())) {
+                        return view;
+                    }
                 }
             }
-        }
-        if (baseView != null) {
-            for (ViewModel view : out.getViews().values()) {
-                if (sameOid(view.getOid(), baseView.getOid())) {
-                    return view;
+            if (baseView != null) {
+                for (ViewModel view : out.getViews().values()) {
+                    if (sameOid(view.getOid(), baseView.getOid())) {
+                        return view;
+                    }
                 }
             }
         }
@@ -860,30 +947,46 @@ final class PartialCommitSnapshotBuilder {
         return baseView == null ? null : out.getViews().get(baseView.getQualifiedName());
     }
 
-    private static SequenceModel baseSequenceFor(DatabaseSnapshot base, SequenceModel liveSequence, String rootName) {
-        if (liveSequence != null) {
+    private SequenceModel baseSequenceFor(DatabaseSnapshot base, SequenceModel liveSequence, String rootName) {
+        if (sameDb && liveSequence != null) {
             for (SequenceModel sequence : base.getSequences().values()) {
                 if (sameOid(sequence.getOid(), liveSequence.getOid())) {
                     return sequence;
                 }
             }
         }
-        return base.getSequences().get(rootName);
+        SequenceModel byName = base.getSequences().get(rootName);
+        if (byName != null || sameDb || liveSequence == null) {
+            return byName;
+        }
+        SequenceModel candidate = null;
+        for (SequenceModel sequence : base.getSequences().values()) {
+            if (!sequence.getName().equals(liveSequence.getName())) {
+                continue;
+            }
+            if (candidate != null) {
+                return null;
+            }
+            candidate = sequence;
+        }
+        return candidate;
     }
 
-    private static SequenceModel stagedSequenceFor(DatabaseSnapshot out, SequenceModel liveSequence,
+    private SequenceModel stagedSequenceFor(DatabaseSnapshot out, SequenceModel liveSequence,
                                                    SequenceModel baseSequence, String rootName) {
-        if (liveSequence != null) {
-            for (SequenceModel sequence : out.getSequences().values()) {
-                if (sameOid(sequence.getOid(), liveSequence.getOid())) {
-                    return sequence;
+        if (sameDb) {
+            if (liveSequence != null) {
+                for (SequenceModel sequence : out.getSequences().values()) {
+                    if (sameOid(sequence.getOid(), liveSequence.getOid())) {
+                        return sequence;
+                    }
                 }
             }
-        }
-        if (baseSequence != null) {
-            for (SequenceModel sequence : out.getSequences().values()) {
-                if (sameOid(sequence.getOid(), baseSequence.getOid())) {
-                    return sequence;
+            if (baseSequence != null) {
+                for (SequenceModel sequence : out.getSequences().values()) {
+                    if (sameOid(sequence.getOid(), baseSequence.getOid())) {
+                        return sequence;
+                    }
                 }
             }
         }
@@ -894,8 +997,8 @@ final class PartialCommitSnapshotBuilder {
         return baseSequence == null ? null : out.getSequences().get(baseSequence.getQualifiedName());
     }
 
-    private static FunctionModel baseFunctionFor(DatabaseSnapshot base, FunctionModel liveFunction, String root) {
-        if (liveFunction != null) {
+    private FunctionModel baseFunctionFor(DatabaseSnapshot base, FunctionModel liveFunction, String root) {
+        if (sameDb && liveFunction != null) {
             for (FunctionModel function : base.getFunctions().values()) {
                 if (sameOid(function.getOid(), liveFunction.getOid())) {
                     return function;
@@ -905,19 +1008,21 @@ final class PartialCommitSnapshotBuilder {
         return base.getFunctions().get(root);
     }
 
-    private static FunctionModel stagedFunctionFor(DatabaseSnapshot out, FunctionModel liveFunction,
+    private FunctionModel stagedFunctionFor(DatabaseSnapshot out, FunctionModel liveFunction,
                                                    FunctionModel baseFunction, String root) {
-        if (liveFunction != null) {
-            for (FunctionModel function : out.getFunctions().values()) {
-                if (sameOid(function.getOid(), liveFunction.getOid())) {
-                    return function;
+        if (sameDb) {
+            if (liveFunction != null) {
+                for (FunctionModel function : out.getFunctions().values()) {
+                    if (sameOid(function.getOid(), liveFunction.getOid())) {
+                        return function;
+                    }
                 }
             }
-        }
-        if (baseFunction != null) {
-            for (FunctionModel function : out.getFunctions().values()) {
-                if (sameOid(function.getOid(), baseFunction.getOid())) {
-                    return function;
+            if (baseFunction != null) {
+                for (FunctionModel function : out.getFunctions().values()) {
+                    if (sameOid(function.getOid(), baseFunction.getOid())) {
+                        return function;
+                    }
                 }
             }
         }
@@ -928,8 +1033,8 @@ final class PartialCommitSnapshotBuilder {
         return baseFunction == null ? null : out.getFunctions().get(baseFunction.getKey());
     }
 
-    private static EnumTypeModel baseTypeFor(DatabaseSnapshot base, EnumTypeModel liveType, String root) {
-        if (liveType != null) {
+    private EnumTypeModel baseTypeFor(DatabaseSnapshot base, EnumTypeModel liveType, String root) {
+        if (sameDb && liveType != null) {
             for (EnumTypeModel type : base.getEnumTypes().values()) {
                 if (sameOid(type.getOid(), liveType.getOid())) {
                     return type;
@@ -939,19 +1044,21 @@ final class PartialCommitSnapshotBuilder {
         return base.getEnumTypes().get(root);
     }
 
-    private static EnumTypeModel stagedTypeFor(DatabaseSnapshot out, EnumTypeModel liveType, EnumTypeModel baseType,
+    private EnumTypeModel stagedTypeFor(DatabaseSnapshot out, EnumTypeModel liveType, EnumTypeModel baseType,
                                                String root) {
-        if (liveType != null) {
-            for (EnumTypeModel type : out.getEnumTypes().values()) {
-                if (sameOid(type.getOid(), liveType.getOid())) {
-                    return type;
+        if (sameDb) {
+            if (liveType != null) {
+                for (EnumTypeModel type : out.getEnumTypes().values()) {
+                    if (sameOid(type.getOid(), liveType.getOid())) {
+                        return type;
+                    }
                 }
             }
-        }
-        if (baseType != null) {
-            for (EnumTypeModel type : out.getEnumTypes().values()) {
-                if (sameOid(type.getOid(), baseType.getOid())) {
-                    return type;
+            if (baseType != null) {
+                for (EnumTypeModel type : out.getEnumTypes().values()) {
+                    if (sameOid(type.getOid(), baseType.getOid())) {
+                        return type;
+                    }
                 }
             }
         }
@@ -962,7 +1069,7 @@ final class PartialCommitSnapshotBuilder {
         return baseType == null ? null : out.getEnumTypes().get(baseType.getQualifiedName());
     }
 
-    private static String underRoot(ChangeItem item) {
+    private String underRoot(ChangeItem item) {
         String prefix = item.getRootName() + ".";
         if (item.getObjectName().startsWith(prefix)) {
             return item.getObjectName().substring(prefix.length());
@@ -970,19 +1077,19 @@ final class PartialCommitSnapshotBuilder {
         return afterLastDot(item.getObjectName());
     }
 
-    private static String afterLastDot(String name) {
+    private String afterLastDot(String name) {
         int dot = name.lastIndexOf('.');
         return dot < 0 ? name : name.substring(dot + 1);
     }
 
-    private static IllegalStateException unsupported(ChangeItem item) {
+    private IllegalStateException unsupported(ChangeItem item) {
         return new IllegalStateException("Unsupported unselected change in a partial commit: "
                 + item.getChangeType() + " " + item.getObjectType() + " " + item.getObjectName());
     }
 
     // ------------------------------------------------------------------ copying and map keys
 
-    private static DatabaseSnapshot copySnapshot(DatabaseSnapshot snapshot) {
+    private DatabaseSnapshot copySnapshot(DatabaseSnapshot snapshot) {
         DatabaseSnapshot out = snapshot.toBuilder()
                 .schemas(new ArrayList<>(snapshot.getSchemas()))
                 .tables(new LinkedHashMap<>())
@@ -1013,7 +1120,7 @@ final class PartialCommitSnapshotBuilder {
         return out;
     }
 
-    private static TableModel copyTable(TableModel table) {
+    private TableModel copyTable(TableModel table) {
         return table.toBuilder()
                 .columns(new LinkedHashMap<>(table.getColumns()))
                 .constraints(new LinkedHashMap<>(table.getConstraints()))
@@ -1022,26 +1129,26 @@ final class PartialCommitSnapshotBuilder {
                 .build();
     }
 
-    private static ViewModel copyView(ViewModel view) {
+    private ViewModel copyView(ViewModel view) {
         return view.toBuilder()
                 .dependencies(new ArrayList<>(view.getDependencies()))
                 .indexes(new LinkedHashMap<>(view.getIndexes()))
                 .build();
     }
 
-    private static SequenceModel copySequence(SequenceModel sequence) {
+    private SequenceModel copySequence(SequenceModel sequence) {
         return sequence.toBuilder().build();
     }
 
-    private static FunctionModel copyFunction(FunctionModel function) {
+    private FunctionModel copyFunction(FunctionModel function) {
         return function.toBuilder().build();
     }
 
-    private static EnumTypeModel copyType(EnumTypeModel type) {
+    private EnumTypeModel copyType(EnumTypeModel type) {
         return type.toBuilder().values(new ArrayList<>(type.getValues())).build();
     }
 
-    private static void rekey(DatabaseSnapshot snapshot) {
+    private void rekey(DatabaseSnapshot snapshot) {
         snapshot.setTables(rekeyMap(snapshot.getTables(), TableModel::getQualifiedName));
         snapshot.setViews(rekeyMap(snapshot.getViews(), ViewModel::getQualifiedName));
         snapshot.setSequences(rekeyMap(snapshot.getSequences(), SequenceModel::getQualifiedName));
@@ -1051,7 +1158,7 @@ final class PartialCommitSnapshotBuilder {
         snapshot.setSchemas(new ArrayList<>(new TreeSet<>(snapshot.getSchemas())));
     }
 
-    private static <T> Map<String, T> rekeyMap(Map<String, T> map, Function<T, String> key) {
+    private <T> Map<String, T> rekeyMap(Map<String, T> map, Function<T, String> key) {
         Map<String, T> result = new LinkedHashMap<>();
         for (T value : map.values()) {
             result.put(key.apply(value), value);
