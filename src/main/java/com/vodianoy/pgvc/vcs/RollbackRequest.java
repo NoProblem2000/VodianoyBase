@@ -1,9 +1,10 @@
 package com.vodianoy.pgvc.vcs;
 
 /**
- * Rollback of the database to an earlier commit.
+ * Hard reset (rollback of the database) to a commit of the environment's local history. For a target on another
+ * line the commits of the target line are applied after reverting the current branch to the common ancestor.
  *
- * @param targetHash        commit to return to (an ancestor of HEAD)
+ * @param targetHash        commit to reset the database and HEAD to (an ancestor or a commit of another local line)
  * @param customRollbackSql SQL to execute instead of the generated chain of down_sql (e.g. edited in the UI)
  * @param allowDirty        roll back even if the database has uncommitted schema changes
  * @param skipVerification  do not compare the resulting schema with the snapshot of the target commit

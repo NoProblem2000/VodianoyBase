@@ -45,8 +45,20 @@ export function RollbackModal({ env, targetHash, onDone, onClose }: Props) {
         allowDirty,
         skipVerification,
       });
+      const applied = result.appliedCommits.length;
       toast.success(
-        t('rollback.done', { env: env.name, hash: shortHash(result.newHead), commits: tn('plural.commits', result.revertedCommits.length) }),
+        applied > 0
+          ? t('rollback.doneWithApply', {
+              env: env.name,
+              hash: shortHash(result.newHead),
+              reverts: tn('plural.commits', result.revertedCommits.length),
+              applies: tn('plural.commits', applied),
+            })
+          : t('rollback.done', {
+              env: env.name,
+              hash: shortHash(result.newHead),
+              commits: tn('plural.commits', result.revertedCommits.length),
+            }),
       );
       onDone(result);
     } catch (e) {
@@ -88,22 +100,50 @@ export function RollbackModal({ env, targetHash, onDone, onClose }: Props) {
           <div className="flex items-start gap-2 rounded-md border border-amber-800 bg-amber-950/30 px-3 py-2 text-[12.5px] text-amber-200">
             <TriangleAlert size={15} className="mt-0.5 shrink-0" />
             <div>
-              {t('rollback.warning', {
-                commits: tn('plural.commits', plan.commitsToRevert.length),
-                env: env.name,
-                hash: shortHash(targetHash),
-              })}
+              {plan.commitsToApply.length > 0
+                ? t('rollback.warningOtherLine', {
+                    reverts: tn('plural.commits', plan.commitsToRevert.length),
+                    applies: tn('plural.commits', plan.commitsToApply.length),
+                    env: env.name,
+                    hash: shortHash(targetHash),
+                  })
+                : t('rollback.warning', {
+                    commits: tn('plural.commits', plan.commitsToRevert.length),
+                    env: env.name,
+                    hash: shortHash(targetHash),
+                  })}
             </div>
           </div>
-          <ol className="rounded-md border border-kraken-line px-3 py-1.5">
-            {plan.commitsToRevert.map((c) => (
-              <li key={c.hash} className="flex gap-3 py-0.5">
-                <span className="font-mono text-gray-400">{shortHash(c.hash)}</span>
-                <span className="truncate">{firstLine(c.message)}</span>
-                <span className="ml-auto shrink-0 text-gray-500">{c.author}</span>
-              </li>
-            ))}
-          </ol>
+          {plan.commitsToRevert.length > 0 && (
+            <section>
+              {plan.commitsToApply.length > 0 && (
+                <h3 className="mb-1 text-xs text-gray-400">{t('rollback.revertsTitle')}</h3>
+              )}
+              <ol className="rounded-md border border-kraken-line px-3 py-1.5">
+                {plan.commitsToRevert.map((c) => (
+                  <li key={c.hash} className="flex gap-3 py-0.5">
+                    <span className="font-mono text-gray-400">{shortHash(c.hash)}</span>
+                    <span className="truncate">{firstLine(c.message)}</span>
+                    <span className="ml-auto shrink-0 text-gray-500">{c.author}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+          {plan.commitsToApply.length > 0 && (
+            <section>
+              <h3 className="mb-1 text-xs text-gray-400">{t('rollback.appliesTitle')}</h3>
+              <ol className="rounded-md border border-kraken-line px-3 py-1.5">
+                {plan.commitsToApply.map((c) => (
+                  <li key={c.hash} className="flex gap-3 py-0.5">
+                    <span className="font-mono text-gray-400">{shortHash(c.hash)}</span>
+                    <span className="truncate">{firstLine(c.message)}</span>
+                    <span className="ml-auto shrink-0 text-gray-500">{c.author}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
           <div>
             <div className="mb-1.5 flex items-center gap-2">
               <span className="panel-title">{t('rollback.script')}</span>

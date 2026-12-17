@@ -249,8 +249,12 @@ export interface RevertPlan {
 export interface RollbackPlan {
   head: string;
   targetHash: string;
+  /** commits of the current branch that are reverted, newest first */
   commitsToRevert: CommitNode[];
+  /** combined DOWN SQL of the current branch and UP SQL of the target line */
   rollbackSql: string;
+  /** commits of the target line that are applied after the reverts, oldest first; empty for an ancestor target */
+  commitsToApply: CommitNode[];
 }
 
 export interface RollbackResult {
@@ -259,6 +263,7 @@ export interface RollbackResult {
   revertedCommits: CommitNode[];
   executedSql: string;
   verified: boolean;
+  appliedCommits: CommitNode[];
 }
 
 /** What moving the branch HEAD to a commit without changing the database (git reset --soft) would do. */

@@ -46,7 +46,7 @@ const RU: Section[] = [
       {
         k: 'ul',
         items: [
-          '**Один jar без Docker.** `java -jar VodianoyBase-1.9.11.jar`, затем http://localhost:8765. Интерфейс встроен, на серверы ничего не ставится.',
+          '**Один jar без Docker.** `java -jar VodianoyBase-1.9.12.jar`, затем http://localhost:8765. Интерфейс встроен, на серверы ничего не ставится.',
           '**История в базе.** Каждая база хранит свои коммиты в служебной схеме `_pgvc`. Один и тот же коммит имеет одинаковый хеш на Dev, Stage и Prod — поэтому общий граф знает, где какая база.',
           '**Окружение** — подключение к одной базе (Dev, Test, Stage, Prod, заказчик). Цветные бейджи на графе показывают `HEAD` каждого окружения.',
           '**Working Tree** — то, что изменилось в базе после последнего коммита (как незакоммиченные файлы в Git).',
@@ -73,7 +73,7 @@ const RU: Section[] = [
           ['Работайте как обычно', 'Меняйте схему в любой IDE или через **Новая SQL-миграция**, коммитьте, переносите изменения на другие окружения через **Синхронизация / Push**.'],
         ],
       },
-      { k: 'code', lang: 'bash', code: 'mvn clean package                        # сборка: target/VodianoyBase-1.9.11.jar\njava -jar target/VodianoyBase-1.9.11.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.11.jar --server.port=9000   # другой порт' },
+      { k: 'code', lang: 'bash', code: 'mvn clean package                        # сборка: target/VodianoyBase-1.9.12.jar\njava -jar target/VodianoyBase-1.9.12.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.12.jar --server.port=9000   # другой порт' },
       { k: 'note', tone: 'warning', text: 'Подключения хранятся в `pgvc-environments.json` рядом с jar, **пароли — открытым текстом**. Не публикуйте файл и не добавляйте его в Git. По умолчанию приложение слушает только `127.0.0.1`.' },
       { k: 'h', text: 'Верхняя панель' },
       {
@@ -145,7 +145,7 @@ const RU: Section[] = [
           '**при расхождении окружений:** на Prod сделали хотфикс в базе, а Dev ушёл вперёд другими коммитами.',
         ],
       },
-      { k: 'p', text: '**Переключить окружение** — список слева в верхней панели или **двойной клик по бейджу** окружения в графе (активный бейдж — «● DEV»). **Перевести базу на другую линию:** откатите её к общему предку, затем сделайте **Синхронизация / Push** из окружения, где нужные коммиты.' },
+      { k: 'p', text: '**Переключить окружение** — список слева в верхней панели или **двойной клик по бейджу** окружения в графе (активный бейдж — «● DEV»). **Перевести базу на другую линию:** если нужный коммит уже есть в локальной истории, выберите его и нажмите **Откатить БД к этому коммиту** (жёсткий сброс). Если коммита нужной линии локально нет — откатитесь к общему предку и сделайте **Синхронизация / Push** из окружения, где нужные коммиты.' },
       { k: 'h', text: 'Удаление коммитов и веток' },
       { k: 'p', text: 'Кнопка **Удалить…** в панели коммита. Удалить можно только коммиты, которые не входят в текущую историю ни одного окружения. Режимы: **Только этот коммит** (с коммитами поверх него) и **Всю ветку**. Схема баз не меняется — удаляется только история.' },
     ],
@@ -160,9 +160,9 @@ const RU: Section[] = [
       {
         k: 'steps',
         items: [
-          ['Выберите коммит', 'Коммит в графе должен быть предком текущего `HEAD` активного окружения.'],
-          ['Откройте откат', 'Нажмите **Откатить БД к этому коммиту**. Скрипт — DOWN SQL всех коммитов после выбранного, от новых к старым. Его можно отредактировать.'],
-          ['Подтвердите', '**Откатить базу данных**. Скрипт, проверка «схема = снимок выбранного коммита» и перенос `HEAD` — одна транзакция. При расхождении или ошибке ничего не меняется.'],
+          ['Выберите коммит', 'Коммит должен быть в локальной истории активного окружения: предок текущего `HEAD` или коммит другой локальной линии.'],
+          ['Откройте откат', 'Нажмите **Откатить БД к этому коммиту**. Скрипт жёсткого сброса: для предка — DOWN SQL коммитов после выбранного (от новых к старым); для другой линии — сначала откат текущей ветки к общему предку, затем UP SQL целевой линии (от старых к новым). Его можно отредактировать.'],
+          ['Подтвердите', '**Откатить базу данных**. Скрипт, проверка «схема = снимок выбранного коммита» и перенос `HEAD` — одна транзакция. При расхождении или ошибке ничего не меняется. Чтобы сохранить изменения как незакоммиченные, используйте перенос ветки без изменения БД.'],
         ],
       },
       { k: 'flow', items: ['BEGIN + таймауты', 'DOWN SQL новых → старых', 'Проверка схемы', 'HEAD := выбранный коммит', 'COMMIT'] },
@@ -293,7 +293,7 @@ const RU: Section[] = [
       },
       { k: 'note', tone: 'warning', text: 'Event triggers пакет устанавливает, только если его выполняет SUPERUSER. На PostgreSQL 11 пакет с `ALTER TYPE … ADD VALUE` не пройдёт — используйте Push или слепок.' },
       { k: 'h', text: 'CI/CD и Git' },
-      { k: 'code', lang: 'bash', code: '# ночная проверка дрейфа: код 2 — схему меняли мимо контроля версий\njava -jar VodianoyBase-1.9.11.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown-отчёт для Merge Request; код 2 при опасных изменениях\njava -jar VodianoyBase-1.9.11.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
+      { k: 'code', lang: 'bash', code: '# ночная проверка дрейфа: код 2 — схему меняли мимо контроля версий\njava -jar VodianoyBase-1.9.12.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown-отчёт для Merge Request; код 2 при опасных изменениях\njava -jar VodianoyBase-1.9.12.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
       { k: 'p', text: '**📁 Экспорт в Git-папку** раскладывает схему по файлу на объект (`schema/tables`, `views`, `functions` …, `migrations/`) — для код-ревью в GitLab / GitHub.' },
     ],
   },
@@ -421,7 +421,7 @@ const EN: Section[] = [
       {
         k: 'ul',
         items: [
-          '**One jar, no Docker.** `java -jar VodianoyBase-1.9.11.jar`, then http://localhost:8765. The UI is built in; nothing is installed on the servers.',
+          '**One jar, no Docker.** `java -jar VodianoyBase-1.9.12.jar`, then http://localhost:8765. The UI is built in; nothing is installed on the servers.',
           '**History in the database.** Every database keeps its commits in the `_pgvc` schema. A commit has the same hash on Dev, Stage and Prod — that is how the shared graph knows where each database is.',
           '**Environment** — a connection to one database (Dev, Test, Stage, Prod, a customer). Colored badges in the graph show the `HEAD` of every environment.',
           '**Working Tree** — what changed in the database since the last commit (like uncommitted files in Git).',
@@ -448,7 +448,7 @@ const EN: Section[] = [
           ['Work as usual', 'Change the schema in any IDE or with **New SQL Migration**, commit, and move changes to other environments with **Sync / Push to Env**.'],
         ],
       },
-      { k: 'code', lang: 'bash', code: 'mvn clean package                        # build: target/VodianoyBase-1.9.11.jar\njava -jar target/VodianoyBase-1.9.11.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.11.jar --server.port=9000   # another port' },
+      { k: 'code', lang: 'bash', code: 'mvn clean package                        # build: target/VodianoyBase-1.9.12.jar\njava -jar target/VodianoyBase-1.9.12.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.12.jar --server.port=9000   # another port' },
       { k: 'note', tone: 'warning', text: 'Connections are stored in `pgvc-environments.json` next to the jar, **passwords in plain text**. Do not publish the file or add it to Git. By default the application listens on `127.0.0.1` only.' },
       { k: 'h', text: 'Top bar' },
       {
@@ -520,7 +520,7 @@ const EN: Section[] = [
           '**when environments diverge:** a hotfix was made directly on Prod while Dev moved on with other commits.',
         ],
       },
-      { k: 'p', text: '**Switch the environment** with the selector on the left of the top bar or by **double clicking its badge** in the graph (the active badge reads "● DEV"). **Move a database to another line:** roll it back to the common ancestor, then **Sync / Push to Env** from the environment that has the wanted commits.' },
+      { k: 'p', text: '**Switch the environment** with the selector on the left of the top bar or by **double clicking its badge** in the graph (the active badge reads "● DEV"). **Move a database to another line:** if the wanted commit is already in the local history, select it and press **Rollback DB to here** (hard reset). If the wanted line is not in the local history, roll back to the common ancestor and **Sync / Push to Env** from the environment that has the wanted commits.' },
       { k: 'h', text: 'Deleting commits and branches' },
       { k: 'p', text: '**Delete…** in the commit panel. Only commits that are not in the current history of any environment can be deleted. Modes: **This commit** (with the commits on top of it) and **The whole branch**. The database schemas do not change — only the history.' },
     ],
@@ -535,9 +535,9 @@ const EN: Section[] = [
       {
         k: 'steps',
         items: [
-          ['Select a commit', 'It must be an ancestor of the current `HEAD` of the active environment.'],
-          ['Open the rollback', 'Press **Rollback DB to here**. The script is the DOWN SQL of every commit after the selected one, newest first. It can be edited.'],
-          ['Confirm', '**Roll back database**. Script, the check "schema = snapshot of the selected commit" and the `HEAD` move are one transaction. On a difference or an error nothing changes.'],
+          ['Select a commit', 'It must be in the local history of the active environment: an ancestor of the current `HEAD` or a commit of another local line.'],
+          ['Open the rollback', 'Press **Rollback DB to here**. Hard-reset script: for an ancestor it is the DOWN SQL of the commits after the selected one (newest first); for another line it reverts the current branch to the common ancestor, then applies the target line\'s UP SQL (oldest first). It can be edited.'],
+          ['Confirm', '**Roll back database**. Script, the check "schema = snapshot of the selected commit" and the `HEAD` move are one transaction. On a difference or an error nothing changes. To keep the changes as uncommitted, use the branch-only reset.'],
         ],
       },
       { k: 'flow', items: ['BEGIN + timeouts', 'DOWN SQL newest → oldest', 'Schema check', 'HEAD := selected commit', 'COMMIT'] },
@@ -668,7 +668,7 @@ const EN: Section[] = [
       },
       { k: 'note', tone: 'warning', text: 'The bundle installs the event triggers only when a SUPERUSER runs it. On PostgreSQL 11 a bundle with `ALTER TYPE … ADD VALUE` fails — use Push or a snapshot.' },
       { k: 'h', text: 'CI/CD and Git' },
-      { k: 'code', lang: 'bash', code: '# nightly drift check: exit code 2 = the schema was changed outside of version control\njava -jar VodianoyBase-1.9.11.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown report for a Merge Request; exit code 2 on dangerous changes\njava -jar VodianoyBase-1.9.11.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
+      { k: 'code', lang: 'bash', code: '# nightly drift check: exit code 2 = the schema was changed outside of version control\njava -jar VodianoyBase-1.9.12.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown report for a Merge Request; exit code 2 on dangerous changes\njava -jar VodianoyBase-1.9.12.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
       { k: 'p', text: '**📁 Export Git Folder** writes the schema as one file per object (`schema/tables`, `views`, `functions` …, `migrations/`) — for code review in GitLab / GitHub.' },
     ],
   },
