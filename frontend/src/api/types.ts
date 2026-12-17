@@ -209,6 +209,8 @@ export interface CommitResult {
   /** Mode B: how the steps went */
   steps?: StepReport[];
   elapsedMs?: number;
+  /** uncommitted changes left after a partial working-tree commit (0 otherwise) */
+  remainingChanges?: number;
 }
 
 export interface CommitDetails {

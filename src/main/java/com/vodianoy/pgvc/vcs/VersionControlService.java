@@ -35,6 +35,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -46,6 +47,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -77,6 +79,7 @@ public class VersionControlService {
             "(?im)^\\s*(BEGIN|COMMIT|ROLLBACK|END|ABORT|START\\s+TRANSACTION)\\s*(WORK|TRANSACTION)?\\s*;");
     private static final int MAX_AUTHOR_LENGTH = 100;
     private static final int SNAPSHOT_CACHE_SIZE = 16;
+    private static final String PARTIAL_COMMIT_SAVEPOINT = "pgvc_partial_commit";
 
     /** JSON of recently used HEAD snapshots by {@code envId|jdbcUrl|hash} (least recently used evicted). */
     private final Map<String, String> snapshotJsonCache = new LinkedHashMap<>(SNAPSHOT_CACHE_SIZE, 0.75f, true) {
@@ -255,9 +258,12 @@ public class VersionControlService {
     }
 
     /**
-     * Records the current live schema as a new commit on top of HEAD. The UP / DOWN SQL from the request are stored
-     * as they are (the user may have edited them); blank values are replaced with the generated scripts. The changes
-     * are already in the database, so nothing is executed.
+     * Records the live schema as a new commit on top of HEAD. With {@code changeIndexes} empty / null all changes are
+     * recorded and the UP / DOWN SQL from the request are stored as they are (the user may have edited them); blank
+     * values are replaced with the generated scripts. With a non-empty selection only those changes become the commit:
+     * the live schema is never changed, and the unselected changes stay in the Working Tree. That partial snapshot is
+     * obtained by reverting the unselected changes inside a savepoint, introspecting the intermediate schema and
+     * rolling the savepoint back.
      */
     public CommitResult commitWorkingTree(String envId, CommitRequest request) {
         String message = requireMessage(request.message());
@@ -269,12 +275,22 @@ public class VersionControlService {
                     && !request.expectedHead().equals(head)) {
                 throw ApiException.conflict("commit.headMoved", envId, shortHash(head));
             }
+            DatabaseSnapshot base = headSnapshot(envId, head);
             DatabaseSnapshot live = introspector.introspect(envId);
-            SchemaDiffResult diff = diffEngine.diff(headSnapshot(envId, head), live);
+            SchemaDiffResult diff = diffEngine.diff(base, live);
+            if (request.expectedTotalChanges() != null && request.expectedTotalChanges() != diff.getChanges().size()) {
+                throw ApiException.conflict("commit.changesMoved", envId, request.expectedTotalChanges(),
+                        diff.getChanges().size());
+            }
             if (!diff.isHasChanges() && isBlank(request.upSql())) {
                 throw ApiException.badRequest("commit.nothing");
             }
+            Set<Integer> selected = selectedChangeIndexes(request.changeIndexes(), diff.getChanges().size());
             List<AuditLogEntry> audit = storage.readAuditLog(envId);
+            if (selected != null && selected.size() < diff.getChanges().size()) {
+                return commitSelectedChanges(envId, head, base, live, request, message, author, audit, selected,
+                        diff.getChanges().size());
+            }
             CommitRecord commit = newCommit(head, author, message, request.description(),
                     isBlank(request.upSql()) ? diff.getUpSql() : request.upSql(),
                     isBlank(request.downSql()) ? diff.getDownSql() : request.downSql(),
@@ -286,8 +302,102 @@ public class VersionControlService {
                 storage.clearAuditLog(envId, audit.get(audit.size() - 1).id());
             }
             log.info("Committed {} on {}: {}", shortHash(commit.getHash()), envId, message);
-            return new CommitResult(commit.toNode(), diff.getChanges());
+            return new CommitResult(commit.toNode(), diff.getChanges(), List.of(), 0, 0);
         });
+    }
+
+    /** Selection positions from the UI; null / empty means all changes. */
+    private static Set<Integer> selectedChangeIndexes(List<Integer> changeIndexes, int totalChanges) {
+        if (changeIndexes == null || changeIndexes.isEmpty()) {
+            return null;
+        }
+        Set<Integer> selected = new LinkedHashSet<>();
+        for (Integer index : changeIndexes) {
+            if (index == null || index < 0 || index >= totalChanges) {
+                throw ApiException.badRequest("commit.badChangeIndex", String.valueOf(index), totalChanges);
+            }
+            selected.add(index);
+        }
+        return selected;
+    }
+
+    /**
+     * Commits only the selected changes. The unselected reverse SQL runs in a savepoint, the schema of that
+     * intermediate state is introspected and the savepoint is rolled back, so the live database never changes. The
+     * commit snapshot is that intermediate schema; everything still different from it stays in the Working Tree.
+     */
+    private CommitResult commitSelectedChanges(String envId, String head, DatabaseSnapshot base,
+                                               DatabaseSnapshot live, CommitRequest request, String message,
+                                               String author, List<AuditLogEntry> audit, Set<Integer> selected,
+                                               int totalChanges) {
+        SchemaDiffResult full = diffEngine.compare(base, live, false, null, DiffMode.APPLIED);
+        if (full.getChanges().size() != totalChanges) {
+            throw ApiException.conflict("commit.changesMoved", envId, totalChanges, full.getChanges().size());
+        }
+        Set<Integer> unselected = new LinkedHashSet<>();
+        for (int i = 0; i < full.getChanges().size(); i++) {
+            if (selected.contains(i)) {
+                continue;
+            }
+            ChangeItem item = full.getChanges().get(i);
+            if (!hasExecutableDownSql(item)) {
+                throw ApiException.conflict("commit.partialNotRevertable", item.getObjectName());
+            }
+            unselected.add(i);
+        }
+        String revertSql = SchemaDiffEngine.assemble(full.getDownStatements(), unselected);
+        if (SqlScripts.statements(revertSql).isEmpty()) {
+            throw ApiException.conflict("commit.partialNotRevertable",
+                    full.getChanges().get(unselected.iterator().next()).getObjectName());
+        }
+
+        DatabaseSnapshot staged = stagedSnapshot(envId, revertSql);
+        SchemaDiffResult committed = diffEngine.diff(base, staged, null, DiffMode.RECORDED);
+        if (!committed.isHasChanges()) {
+            throw ApiException.badRequest("commit.nothing");
+        }
+        CommitRecord commit = newCommit(head, author, message, request.description(), committed.getUpSql(),
+                committed.getDownSql(), staged, audit);
+        storage.insertCommit(envId, commit);
+        storage.setHead(envId, commit.getHash());
+        // The DDL audit log stays intact: it still describes the changes that remain uncommitted.
+        SchemaDiffResult remaining = diffEngine.diff(staged, live);
+        log.info("Committed {} of {} selected change(s) on {}: {} ({} left uncommitted)",
+                selected.size(), totalChanges, envId, message, remaining.getChanges().size());
+        return new CommitResult(commit.toNode(), committed.getChanges(), List.of(), 0,
+                remaining.getChanges().size());
+    }
+
+    /** A change of which the complete inverse can be executed without manual SQL. */
+    private static boolean hasExecutableDownSql(ChangeItem item) {
+        String down = item.getDownSql();
+        return down != null && !down.contains("MANUAL ACTION REQUIRED") && !SqlScripts.statements(down).isEmpty();
+    }
+
+    /**
+     * Runs the revert SQL of unselected changes, reads the intermediate schema and rolls the DDL back with a
+     * savepoint. The outer transaction (history lock, commit insert) stays usable afterwards.
+     */
+    private DatabaseSnapshot stagedSnapshot(String envId, String revertSql) {
+        JdbcTemplate jdbc = environments.getJdbcTemplate(envId);
+        Timeouts timeouts = runner.timeouts(null, null);
+        runner.applyLocal(envId, timeouts);
+        jdbc.execute("SAVEPOINT " + PARTIAL_COMMIT_SAVEPOINT);
+        try {
+            runner.execute(envId, TransactionalScript.of(revertSql).sql(), timeouts);
+            DatabaseSnapshot staged = introspector.introspect(envId);
+            jdbc.execute("ROLLBACK TO SAVEPOINT " + PARTIAL_COMMIT_SAVEPOINT);
+            jdbc.execute("RELEASE SAVEPOINT " + PARTIAL_COMMIT_SAVEPOINT);
+            return staged;
+        } catch (RuntimeException e) {
+            try {
+                jdbc.execute("ROLLBACK TO SAVEPOINT " + PARTIAL_COMMIT_SAVEPOINT);
+                jdbc.execute("RELEASE SAVEPOINT " + PARTIAL_COMMIT_SAVEPOINT);
+            } catch (RuntimeException ignored) {
+                // the outer transaction is rolled back because the original error is rethrown
+            }
+            throw e;
+        }
     }
 
     // ------------------------------------------------------------------ Mode B

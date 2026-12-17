@@ -289,7 +289,9 @@ function Workspace() {
               workingTree={workingTree}
               author={author}
               onAuthorChange={setAuthor}
-              onCommitted={(r) => void afterChange(r.commit.hash)}
+              onCommitted={(r) =>
+                void afterChange((r.remainingChanges ?? 0) > 0 ? WORKING_TREE_ID : r.commit.hash)
+              }
               onDiscarded={() => {
                 setSelected(null);
                 void data.refresh();

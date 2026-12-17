@@ -13,6 +13,7 @@ import com.vodianoy.pgvc.diff.SchemaDiffResult;
 import com.vodianoy.pgvc.environment.Environment;
 import com.vodianoy.pgvc.environment.EnvironmentManagerService;
 import com.vodianoy.pgvc.introspection.PostgresSchemaIntrospector;
+import com.vodianoy.pgvc.model.schema.DatabaseSnapshot;
 import com.vodianoy.pgvc.storage.CommitNode;
 import com.vodianoy.pgvc.storage.PgVcStorageService;
 import org.junit.jupiter.api.AfterEach;
@@ -358,5 +359,99 @@ class VersionControlServiceIntegrationTest {
                 .extracting(ChangeItem::getObjectName)
                 .contains("sales.soft_reset_dirty")
                 .doesNotContain("sales.soft_reset_c3", "sales.soft_reset_c2");
+    }
+
+    @Test
+    void partialWorkingTreeCommitRecordsOnlyTheSelectedChanges() throws Exception {
+        CommitNode c1 = baseline();
+        sql(DEV, """
+                CREATE TABLE sales.partial_selected (id int PRIMARY KEY);
+                CREATE TABLE sales.partial_left (id int PRIMARY KEY);
+                ALTER TABLE sales.orders ADD COLUMN partial_selected_col text;
+                ALTER TABLE sales.orders ADD COLUMN partial_left_col text;
+                """);
+        WorkingTreeStatus before = vc.getWorkingTreeStatus("dev");
+        List<ChangeItem> changes = before.diff().getChanges();
+        List<Integer> selection = List.of(
+                indexOf(changes, "sales.partial_selected"),
+                indexOf(changes, "sales.orders.partial_selected_col"));
+
+        assertThatThrownBy(() -> vc.commitWorkingTree("dev", new CommitRequest("Stale", "alice", null, null,
+                c1.hash(), null, selection, changes.size() + 1)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThatThrownBy(() -> vc.commitWorkingTree("dev", new CommitRequest("Bad index", "alice", null, null,
+                c1.hash(), null, List.of(changes.size()), changes.size())))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        assertThat(storage.getHead("dev")).contains(c1.hash());
+
+        CommitResult result = vc.commitWorkingTree("dev", new CommitRequest("Partial", "alice", null, null,
+                c1.hash(), null, selection, changes.size()));
+
+        assertThat(result.commit().parentHash()).isEqualTo(c1.hash());
+        assertThat(result.changes()).extracting(ChangeItem::getObjectName)
+                .contains("sales.partial_selected", "sales.orders.partial_selected_col")
+                .doesNotContain("sales.partial_left", "sales.orders.partial_left_col");
+        assertThat(result.remainingChanges()).isEqualTo(2);
+        assertThat(storage.getHead("dev")).contains(result.commit().hash());
+        assertThat(storage.readAuditLog("dev")).as("partial commit keeps the DDL log of uncommitted changes").isNotEmpty();
+        assertThat(vc.getWorkingTreeStatus("dev").diff().getChanges())
+                .extracting(ChangeItem::getObjectName)
+                .containsExactlyInAnyOrder("sales.partial_left", "sales.orders.partial_left_col");
+
+        // the live database was not changed: both tables and both columns are still there
+        DatabaseSnapshot live = introspector.introspect("dev");
+        assertThat(live.getTables()).containsKeys("sales.partial_selected", "sales.partial_left");
+        assertThat(live.getTables().get("sales.orders").getColumns())
+                .containsKeys("partial_selected_col", "partial_left_col");
+
+        // the commit snapshot and its SQL contain only the selected changes
+        CommitDetails details = vc.getCommit("dev", result.commit().hash());
+        assertThat(details.schemaSnapshot().getTables())
+                .containsKey("sales.partial_selected")
+                .doesNotContainKey("sales.partial_left");
+        assertThat(details.schemaSnapshot().getTables().get("sales.orders").getColumns())
+                .containsKey("partial_selected_col")
+                .doesNotContainKey("partial_left_col");
+        assertThat(details.upSql()).contains("CREATE TABLE sales.partial_selected", "partial_selected_col")
+                .doesNotContain("sales.partial_left", "partial_left_col");
+
+        // the remaining changes can be committed afterwards
+        CommitResult rest = vc.commitWorkingTree("dev", new CommitRequest("Rest", "alice", null, null,
+                result.commit().hash(), null, null, 2));
+        assertThat(rest.remainingChanges()).isZero();
+        assertThat(vc.getWorkingTreeStatus("dev").diff().isHasChanges()).isFalse();
+        assertThat(storage.getHead("dev")).contains(rest.commit().hash());
+        assertThat(storage.getCommitGraph("dev").commits()).extracting(CommitNode::hash)
+                .contains(c1.hash(), result.commit().hash(), rest.commit().hash());
+    }
+
+    @Test
+    void partialCommitRefusesToLeaveAManualEnumValueUnselected() throws Exception {
+        baseline();
+        vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Enum", "alice",
+                "CREATE TYPE sales.partial_state AS ENUM ('a');", null, false));
+        sql(DEV, "ALTER TYPE sales.partial_state ADD VALUE 'b'");
+        sql(DEV, "CREATE TABLE sales.partial_enum_other (id int)");
+        List<ChangeItem> changes = vc.getWorkingTreeStatus("dev").diff().getChanges();
+        String head = storage.getHead("dev").orElseThrow();
+
+        assertThatThrownBy(() -> vc.commitWorkingTree("dev", new CommitRequest("Partial enum", "alice", null, null,
+                head, null, List.of(indexOf(changes, "sales.partial_enum_other")), changes.size())))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(e.getMessage()).contains("sales.partial_state");
+                });
+        assertThat(storage.getHead("dev")).contains(head);
+        assertThat(vc.getWorkingTreeStatus("dev").diff().getChanges()).extracting(ChangeItem::getObjectName)
+                .contains("sales.partial_state", "sales.partial_enum_other");
+    }
+
+    private static int indexOf(List<ChangeItem> changes, String name) {
+        for (int i = 0; i < changes.size(); i++) {
+            if (changes.get(i).getObjectName().equals(name)) {
+                return i;
+            }
+        }
+        throw new AssertionError(name + " not in " + changes.stream().map(ChangeItem::getObjectName).toList());
     }
 }

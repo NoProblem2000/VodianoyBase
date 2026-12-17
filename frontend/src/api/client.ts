@@ -147,7 +147,17 @@ export const api = {
     post<QuickFixResult>(`/environments/${e(id)}/vc/quick-fix`, { objectName, kind }),
   commit: (
     id: string,
-    body: { message: string; description?: string; author: string; upSql: string; downSql: string; expectedHead: string },
+    body: {
+      message: string;
+      description?: string;
+      author: string;
+      upSql: string;
+      downSql: string;
+      expectedHead: string;
+      /** positions in the working-tree change list; omit / null for all changes */
+      changeIndexes?: number[] | null;
+      expectedTotalChanges?: number | null;
+    },
   ) => post<CommitResult>(`/environments/${e(id)}/vc/commit`, body),
   execute: (id: string, body: MigrationBody) =>
     post<CommitResult>(`/environments/${e(id)}/vc/execute`, { ...body, dryRun: false }),

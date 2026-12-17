@@ -65,7 +65,7 @@
 | GET | `/api/environments/{id}/schema/schemas` | пользовательские схемы, доступные для контроля версий |
 | GET | `/api/environments/{id}/schema/snapshot[?schemas=a,b]` | снимок схемы из `pg_catalog` (по умолчанию — все схемы) |
 | GET | `/api/environments/{id}/vc/working-tree` | незакоммиченные изменения: список изменений, UP/DOWN SQL, перехваченный DDL |
-| POST | `/api/environments/{id}/vc/commit` | Mode A: закоммитить working tree (`message`, `author`, `upSql`, `downSql`, `expectedHead`) |
+| POST | `/api/environments/{id}/vc/commit` | Mode A: закоммитить working tree (`message`, `author`, `upSql`, `downSql`, `expectedHead`; `changeIndexes` и `expectedTotalChanges` — для частичного коммита) |
 | POST | `/api/environments/{id}/vc/execute` | Mode B: `message`, `author`, `upSql`, `downSql`, `allowDirty`, `lockTimeout`, `statementTimeout`, `preScript`, `postScript`, `dryRun` (при `dryRun: true` — отчёт `DryRunResult`, ничего не сохраняется) |
 | GET | `/api/environments/{id}/vc/commits/{hash}` | коммит целиком: SQL, снимок схемы, история DDL |
 | GET | `/api/environments/{id}/vc/commits/{hash}/changes` | список изменений коммита относительно родителя |
@@ -192,7 +192,12 @@ tablespace базы по умолчанию) читаются теми же за
 - `getWorkingTreeStatus` — изменения с последнего коммита и перехваченный триггерами DDL.
 - `commitWorkingTree` (Mode A) — сохраняет коммит с `upSql` / `downSql` из запроса (пользователь мог их поправить;
   пустые заменяются сгенерированными) и снимком живой схемы, сдвигает `HEAD`, очищает `ddl_audit_log`.
-  Если передан `expectedHead`, а `HEAD` уже другой, коммит отклоняется.
+  Если передан `expectedHead`, а `HEAD` уже другой, коммит отклоняется. Для частичного коммита (`changeIndexes`
+  непустой и меньше числа изменений) в savepoint выполняется DOWN SQL невыбранных изменений, снимается промежуточная
+  схема и savepoint откатывается — живая база не меняется. Коммит получает снимок и заново построенные UP / DOWN SQL
+  этой промежуточной схемы; невыбранные изменения остаются в Working Tree (`CommitResult.remainingChanges`), журнал
+  DDL не очищается. Если у невыбранного изменения нет исполнимого SQL отката (например, добавленное значение ENUM),
+  частичный коммит отклоняется. `expectedTotalChanges` защищает выбор от устаревшего списка изменений.
 - `executeAndCommitSql` (Mode B) — в одной транзакции выполняет `upSql`, снимает новую схему, строит `downSql`
   (если не передан), сохраняет коммит. Любая ошибка — полный откат. `BEGIN/COMMIT` внутри SQL запрещены. Если в базе
   есть незакоммиченные изменения, миграция не выполняется (или включает их при `allowDirty`).
@@ -319,6 +324,23 @@ view, последовательности (и последовательнос�
 `upSql` ячейки приводит объект в этой базе к состоянию эталона. Окно «🌐 Матрица N баз»: выбор окружений,
 загрузка слепков, выбор эталона, разовые правила (с кнопкой «Сохранить по умолчанию»), фильтр «Только различия»,
 поиск; клик по отличающейся ячейке открывает различия, предупреждения и SQL (UP / обратный).
+
+## Изменения v1.9.13
+
+**Частичный коммит Working Tree.** `CommitRequest` получил `changeIndexes` (позиции выбранных изменений; пусто —
+все) и `expectedTotalChanges`, `CommitResult` — `remainingChanges`. При частичном коммите MODE A:
+
+- `SchemaDiffEngine.compare` нумерует изменения в том же порядке, что и Working Tree; DOWN SQL невыбранных
+  изменений выполняется в savepoint, затем `PostgresSchemaIntrospector` читает промежуточную схему и savepoint
+  откатывается.
+- Снимок и UP / DOWN SQL коммита строятся сравнением `HEAD → промежуточная схема`; живая схема и данные не меняются.
+- Невыбранные изменения остаются в Working Tree; живой журнал DDL не очищается. Невыбранное изменение без
+  исполнимого SQL отката (ручное действие) отклоняет частичный коммит.
+- UI: выбранные галочками изменения уходят в частичный коммит, кнопка показывает «Закоммитить выбранные (N)», после
+  успеха открывается Working Tree с оставшимися изменениями.
+
+Тесты: `partialWorkingTreeCommitRecordsOnlyTheSelectedChanges`,
+`partialCommitRefusesToLeaveAManualEnumValueUnselected` и UI-сценарий `17n-partial-commit`.
 
 ## Изменения v1.9.12
 

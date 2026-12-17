@@ -628,6 +628,34 @@ await step('17m-badge-double-click', async () => {
   await page.getByLabel('Current environment').selectOption({ label: 'Dev' });
   await page.locator('[data-env-badge="Dev"][data-active]').first().waitFor({ timeout: 15000 });
 });
+await step('17n-partial-commit', async () => {
+  psql('demo_dev', `CREATE TABLE sales.partial_selected (id int PRIMARY KEY);
+    CREATE TABLE sales.partial_left (id int PRIMARY KEY);`);
+  await openWorkingTree();
+  const inspector = page.getByRole('complementary', { name: 'Inspector' });
+  await inspector.getByText('sales.partial_selected', { exact: true }).first().waitFor({ timeout: 10000 });
+  await inspector.getByLabel('Select: sales.partial_selected').check();
+  await inspector.getByTestId('partial-commit-hint')
+    .filter({ hasText: 'Only selected changes will be committed' }).waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Commit Changes…' }).click();
+  await page.getByPlaceholder('your name').fill('alice');
+  await page.getByPlaceholder('What changed and why').fill('Partial commit demo');
+  await page.getByRole('button', { name: 'Commit selected (1)', exact: true }).click();
+  await toast(/Committed 1 of \d+ changes/);
+  await inspector.getByText('sales.partial_left', { exact: true }).first().waitFor({ timeout: 10000 });
+  if (await inspector.getByText('sales.partial_selected', { exact: true }).count()) {
+    throw new Error('the selected change is still in the working tree');
+  }
+  await page.getByText('Partial commit demo', { exact: true }).first().waitFor({ timeout: 10000 });
+  await shot('17n-partial-commit');
+  // clean up the remaining change through the API so the later scenarios start from a clean tree
+  const dev = await devId();
+  const wt = await (await page.request.get(`${API}/environments/${dev}/vc/working-tree`)).json();
+  const r = await page.request.post(`${API}/environments/${dev}/vc/commit`, {
+    data: { message: 'Remaining partial change', author: 'alice', upSql: '', downSql: '', expectedHead: wt.head },
+  });
+  if (!r.ok()) throw new Error(`commit remaining ${r.status()}: ${await r.text()}`);
+});
 await step('18-ru-main', async () => {
   await page.getByRole('button', { name: 'RU', exact: true }).click();
   await page.getByText('Обозреватель схемы').waitFor({ timeout: 5000 });
