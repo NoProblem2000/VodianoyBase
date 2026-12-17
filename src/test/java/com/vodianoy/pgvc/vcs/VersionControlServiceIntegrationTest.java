@@ -14,6 +14,7 @@ import com.vodianoy.pgvc.environment.Environment;
 import com.vodianoy.pgvc.environment.EnvironmentManagerService;
 import com.vodianoy.pgvc.introspection.PostgresSchemaIntrospector;
 import com.vodianoy.pgvc.model.schema.DatabaseSnapshot;
+import com.vodianoy.pgvc.model.schema.TableModel;
 import com.vodianoy.pgvc.storage.CommitNode;
 import com.vodianoy.pgvc.storage.PgVcStorageService;
 import org.junit.jupiter.api.AfterEach;
@@ -29,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
@@ -66,6 +68,15 @@ class VersionControlServiceIntegrationTest {
     private static void sql(String db, String sql) throws SQLException {
         try (Connection c = DriverManager.getConnection(url(db), USER, PASSWORD); Statement st = c.createStatement()) {
             st.execute(sql);
+        }
+    }
+
+    private static int queryInt(String db, String sql) throws SQLException {
+        try (Connection c = DriverManager.getConnection(url(db), USER, PASSWORD);
+             Statement st = c.createStatement();
+             ResultSet rs = st.executeQuery(sql)) {
+            rs.next();
+            return rs.getInt(1);
         }
     }
 
@@ -423,6 +434,129 @@ class VersionControlServiceIntegrationTest {
         assertThat(storage.getHead("dev")).contains(rest.commit().hash());
         assertThat(storage.getCommitGraph("dev").commits()).extracting(CommitNode::hash)
                 .contains(c1.hash(), result.commit().hash(), rest.commit().hash());
+    }
+
+    @Test
+    void partialCommitRestoresUnselectedColumnMetadataWithoutCheckingLiveNulls() throws Exception {
+        baseline();
+        vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Table with nullable columns", "alice",
+                "CREATE TABLE sales.partial_nullable (id int PRIMARY KEY, keep_me text NOT NULL, "
+                        + "first_left text NOT NULL, second_left text NOT NULL);\n"
+                        + "INSERT INTO sales.partial_nullable VALUES (1, 'keep', 'first', 'second');", null, false));
+        sql(DEV, """
+                ALTER TABLE sales.partial_nullable ALTER COLUMN keep_me DROP NOT NULL;
+                ALTER TABLE sales.partial_nullable ALTER COLUMN first_left DROP NOT NULL;
+                ALTER TABLE sales.partial_nullable ALTER COLUMN second_left DROP NOT NULL;
+                UPDATE sales.partial_nullable SET keep_me = NULL, first_left = NULL, second_left = NULL;
+                CREATE TABLE sales.partial_nullable_left (id int PRIMARY KEY);
+                """);
+
+        WorkingTreeStatus before = vc.getWorkingTreeStatus("dev");
+        List<ChangeItem> changes = before.diff().getChanges();
+        assertThat(changes).extracting(ChangeItem::getObjectName).containsExactlyInAnyOrder(
+                "sales.partial_nullable.keep_me",
+                "sales.partial_nullable.first_left",
+                "sales.partial_nullable.second_left",
+                "sales.partial_nullable_left");
+        assertThat(changes).filteredOn(c -> c.getObjectType() == ObjectType.COLUMN)
+                .allMatch(c -> c.getUpSql().contains("DROP NOT NULL"));
+        String head = before.head();
+
+        CommitResult result = vc.commitWorkingTree("dev", new CommitRequest("Keep one nullable column", "alice",
+                null, null, head, null,
+                List.of(indexOf(changes, "sales.partial_nullable.keep_me")), changes.size()));
+
+        assertThat(result.commit().parentHash()).isEqualTo(head);
+        assertThat(result.changes()).extracting(ChangeItem::getObjectName)
+                .containsExactly("sales.partial_nullable.keep_me");
+        assertThat(result.remainingChanges()).isEqualTo(3);
+        assertThat(vc.getWorkingTreeStatus("dev").diff().getChanges())
+                .extracting(ChangeItem::getObjectName)
+                .containsExactlyInAnyOrder("sales.partial_nullable.first_left",
+                        "sales.partial_nullable.second_left", "sales.partial_nullable_left");
+
+        // The commit snapshot has the selected column nullable and the other two still NOT NULL.
+        DatabaseSnapshot committed = vc.getCommit("dev", result.commit().hash()).schemaSnapshot();
+        assertThat(committed.getTables().get("sales.partial_nullable").getColumns().get("keep_me").isNullable())
+                .isTrue();
+        assertThat(committed.getTables().get("sales.partial_nullable").getColumns().get("first_left").isNullable())
+                .isFalse();
+        assertThat(committed.getTables().get("sales.partial_nullable").getColumns().get("second_left").isNullable())
+                .isFalse();
+        assertThat(committed.getTables()).doesNotContainKey("sales.partial_nullable_left");
+
+        // No DDL was run against the live table: the columns are still nullable and the NULLs are intact.
+        DatabaseSnapshot live = introspector.introspect("dev");
+        assertThat(live.getTables().get("sales.partial_nullable").getColumns().get("keep_me").isNullable()).isTrue();
+        assertThat(live.getTables().get("sales.partial_nullable").getColumns().get("first_left").isNullable()).isTrue();
+        assertThat(live.getTables().get("sales.partial_nullable").getColumns().get("second_left").isNullable()).isTrue();
+        assertThat(queryInt(DEV, "SELECT count(*) FROM sales.partial_nullable WHERE keep_me IS NULL "
+                + "AND first_left IS NULL AND second_left IS NULL")).isEqualTo(1);
+
+        CommitResult rest = vc.commitWorkingTree("dev", new CommitRequest("Commit the other nullable columns",
+                "alice", null, null, result.commit().hash(), null, null, 3));
+        assertThat(rest.remainingChanges()).isZero();
+        assertThat(vc.getWorkingTreeStatus("dev").diff().isHasChanges()).isFalse();
+    }
+
+    @Test
+    void partialCommitRestoresUnselectedConstraintsAndIndexesFromHead() throws Exception {
+        baseline();
+        vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Table with guards", "alice",
+                "CREATE TABLE sales.partial_guarded (id int PRIMARY KEY, amount int NOT NULL, code text);\n"
+                        + "ALTER TABLE sales.partial_guarded ADD CONSTRAINT partial_amount_check CHECK (amount > 0);\n"
+                        + "CREATE UNIQUE INDEX partial_code_uniq ON sales.partial_guarded (code);\n"
+                        + "INSERT INTO sales.partial_guarded VALUES (1, 5, 'a');", null, false));
+        sql(DEV, """
+                ALTER TABLE sales.partial_guarded DROP CONSTRAINT partial_amount_check;
+                DROP INDEX sales.partial_code_uniq;
+                INSERT INTO sales.partial_guarded VALUES (2, -10, 'a');
+                CREATE TABLE sales.partial_guarded_selected (id int PRIMARY KEY);
+                """);
+
+        WorkingTreeStatus before = vc.getWorkingTreeStatus("dev");
+        List<ChangeItem> changes = before.diff().getChanges();
+        assertThat(changes).extracting(ChangeItem::getObjectName).containsExactlyInAnyOrder(
+                "sales.partial_guarded.partial_amount_check",
+                "sales.partial_code_uniq",
+                "sales.partial_guarded_selected");
+        ChangeItem constraint = changes.stream()
+                .filter(c -> c.getObjectName().equals("sales.partial_guarded.partial_amount_check"))
+                .findFirst().orElseThrow();
+        assertThat(constraint.getChangeType()).isEqualTo(ChangeType.DELETED);
+        assertThat(constraint.getObjectType()).isEqualTo(ObjectType.CONSTRAINT);
+        ChangeItem index = changes.stream()
+                .filter(c -> c.getObjectName().equals("sales.partial_code_uniq"))
+                .findFirst().orElseThrow();
+        assertThat(index.getChangeType()).isEqualTo(ChangeType.DELETED);
+        assertThat(index.getObjectType()).isEqualTo(ObjectType.INDEX);
+
+        CommitResult result = vc.commitWorkingTree("dev", new CommitRequest("Select only the new table", "alice",
+                null, null, before.head(), null,
+                List.of(indexOf(changes, "sales.partial_guarded_selected")), changes.size()));
+
+        assertThat(result.changes()).extracting(ChangeItem::getObjectName)
+                .containsExactly("sales.partial_guarded_selected");
+        assertThat(result.remainingChanges()).isEqualTo(2);
+        DatabaseSnapshot committed = vc.getCommit("dev", result.commit().hash()).schemaSnapshot();
+        TableModel guarded = committed.getTables().get("sales.partial_guarded");
+        assertThat(guarded.getConstraints()).containsKey("partial_amount_check");
+        assertThat(guarded.getIndexes()).containsKey("partial_code_uniq");
+
+        // The live table stays without the constraint and the unique index: the invalid rows are untouched.
+        DatabaseSnapshot live = introspector.introspect("dev");
+        assertThat(live.getTables().get("sales.partial_guarded").getConstraints())
+                .doesNotContainKey("partial_amount_check");
+        assertThat(live.getTables().get("sales.partial_guarded").getIndexes())
+                .doesNotContainKey("partial_code_uniq");
+        assertThat(queryInt(DEV, "SELECT count(*) FROM sales.partial_guarded")).isEqualTo(2);
+        assertThat(vc.getWorkingTreeStatus("dev").diff().getChanges()).extracting(ChangeItem::getObjectName)
+                .containsExactlyInAnyOrder("sales.partial_guarded.partial_amount_check", "sales.partial_code_uniq");
+
+        CommitResult rest = vc.commitWorkingTree("dev", new CommitRequest("Commit the dropped guards", "alice",
+                null, null, result.commit().hash(), null, null, 2));
+        assertThat(rest.remainingChanges()).isZero();
+        assertThat(vc.getWorkingTreeStatus("dev").diff().isHasChanges()).isFalse();
     }
 
     @Test
