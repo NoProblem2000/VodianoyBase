@@ -484,8 +484,9 @@ await step('17f-context-menu', async () => {
   await page.getByText('Revert demo: notes archive', { exact: true }).first().click({ button: 'right' });
   const menu = page.getByRole('menu');
   await menu.waitFor({ timeout: 5000 });
-  for (const item of ['Revert Commit…', 'Rollback DB to here…', 'Create branch here…', 'Export snapshot (.pgsnap.json)',
-    'Export .SQL of this commit', 'Copy Commit Hash', 'Copy Message', 'Delete Commit…']) {
+  for (const item of ['Revert Commit…', 'Rollback DB to here…', 'Roll back branch to here (no DB changes)…',
+    'Create branch here…', 'Export snapshot (.pgsnap.json)', 'Export .SQL of this commit', 'Copy Commit Hash',
+    'Copy Message', 'Delete Commit…']) {
     await menu.getByRole('menuitem', { name: item }).waitFor({ timeout: 2000 });
   }
   await shot('17f-context-menu');
@@ -511,6 +512,13 @@ await step('17g-revert-commit', async () => {
   await page.getByText('Revert "Revert demo: notes archive"').first().waitFor({ timeout: 10000 });
   await page.getByTestId('commit-description').filter({ hasText: 'Reverts commit' }).waitFor({ timeout: 10000 });
   await shot('17g-reverted');
+});
+await step('17g2-soft-reset-modal', async () => {
+  await page.getByText('Revert demo: notes archive', { exact: true }).first().click({ button: 'right' });
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Roll back branch to here (no DB changes)…' }).click();
+  await page.getByText(/The database schema and data are not changed/).waitFor({ timeout: 10000 });
+  await shot('17g2-soft-reset-modal');
+  await page.keyboard.press('Escape');
 });
 // ---------------------------------------------------------------- v1.9.1: field feedback
 await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});

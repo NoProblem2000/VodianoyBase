@@ -13,7 +13,7 @@ a commit graph and moves changes between Dev, Stage, Prod and isolated customer 
 
 ### Why
 
-- **No Docker, single JAR** — `java -jar VodianoyBase-1.9.10.jar`, the UI is built in; nothing to install on the servers.
+- **No Docker, single JAR** — `java -jar VodianoyBase-1.9.11.jar`, the UI is built in; nothing to install on the servers.
 - **GitKraken-style graph** — commits of all environments in one graph, colored badges show where every database is.
 - **Captures changes from any IDE** — event triggers log the DDL of DBeaver / pgAdmin / DataGrip; a **Working Tree**
   node shows what is not committed yet, with ready UP / DOWN SQL.
@@ -35,9 +35,9 @@ Requirements: **Java 17+**, **PostgreSQL 11+**, a **SUPERUSER** once per databas
 the event triggers (afterwards an ordinary role is enough).
 
 ```bash
-# download VodianoyBase-1.9.10.jar from the Releases page, or build it:
-mvn clean package                        # tests + UI -> target/VodianoyBase-1.9.10.jar
-java -jar target/VodianoyBase-1.9.10.jar     # then open http://localhost:8765
+# download VodianoyBase-1.9.11.jar from the Releases page, or build it:
+mvn clean package                        # tests + UI -> target/VodianoyBase-1.9.11.jar
+java -jar target/VodianoyBase-1.9.11.jar     # then open http://localhost:8765
 ```
 
 1. **Environments → Add environment** (JDBC URL, user, password) → **Test connection** → **Save**.
@@ -70,7 +70,7 @@ VodianoyBase хранит историю схемы PostgreSQL **в самой �
 
 ### Преимущества
 
-- **Без Docker, один JAR** — `java -jar VodianoyBase-1.9.10.jar`, интерфейс встроен; на серверы ничего не ставится.
+- **Без Docker, один JAR** — `java -jar VodianoyBase-1.9.11.jar`, интерфейс встроен; на серверы ничего не ставится.
 - **Граф в стиле GitKraken** — коммиты всех окружений в одном графе, цветные бейджи показывают, где каждая база.
 - **Изменения из любой IDE** — event triggers записывают DDL из DBeaver / pgAdmin / DataGrip; узел **Working Tree**
   показывает незакоммиченное с готовыми UP / DOWN SQL.
@@ -92,9 +92,9 @@ VodianoyBase хранит историю схемы PostgreSQL **в самой �
 triggers (дальше достаточно обычной роли).
 
 ```bash
-# скачайте VodianoyBase-1.9.10.jar со страницы Releases или соберите:
-mvn clean package                        # тесты + интерфейс -> target/VodianoyBase-1.9.10.jar
-java -jar target/VodianoyBase-1.9.10.jar     # затем откройте http://localhost:8765
+# скачайте VodianoyBase-1.9.11.jar со страницы Releases или соберите:
+mvn clean package                        # тесты + интерфейс -> target/VodianoyBase-1.9.11.jar
+java -jar target/VodianoyBase-1.9.11.jar     # затем откройте http://localhost:8765
 ```
 
 1. **Окружения → Добавить окружение** (JDBC URL, пользователь, пароль) → **Проверить подключение** → **Сохранить**.

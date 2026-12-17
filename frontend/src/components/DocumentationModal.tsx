@@ -46,7 +46,7 @@ const RU: Section[] = [
       {
         k: 'ul',
         items: [
-          '**Один jar без Docker.** `java -jar VodianoyBase-1.9.10.jar`, затем http://localhost:8765. Интерфейс встроен, на серверы ничего не ставится.',
+          '**Один jar без Docker.** `java -jar VodianoyBase-1.9.11.jar`, затем http://localhost:8765. Интерфейс встроен, на серверы ничего не ставится.',
           '**История в базе.** Каждая база хранит свои коммиты в служебной схеме `_pgvc`. Один и тот же коммит имеет одинаковый хеш на Dev, Stage и Prod — поэтому общий граф знает, где какая база.',
           '**Окружение** — подключение к одной базе (Dev, Test, Stage, Prod, заказчик). Цветные бейджи на графе показывают `HEAD` каждого окружения.',
           '**Working Tree** — то, что изменилось в базе после последнего коммита (как незакоммиченные файлы в Git).',
@@ -73,7 +73,7 @@ const RU: Section[] = [
           ['Работайте как обычно', 'Меняйте схему в любой IDE или через **Новая SQL-миграция**, коммитьте, переносите изменения на другие окружения через **Синхронизация / Push**.'],
         ],
       },
-      { k: 'code', lang: 'bash', code: 'mvn clean package                        # сборка: target/VodianoyBase-1.9.10.jar\njava -jar target/VodianoyBase-1.9.10.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.10.jar --server.port=9000   # другой порт' },
+      { k: 'code', lang: 'bash', code: 'mvn clean package                        # сборка: target/VodianoyBase-1.9.11.jar\njava -jar target/VodianoyBase-1.9.11.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.11.jar --server.port=9000   # другой порт' },
       { k: 'note', tone: 'warning', text: 'Подключения хранятся в `pgvc-environments.json` рядом с jar, **пароли — открытым текстом**. Не публикуйте файл и не добавляйте его в Git. По умолчанию приложение слушает только `127.0.0.1`.' },
       { k: 'h', text: 'Верхняя панель' },
       {
@@ -167,6 +167,16 @@ const RU: Section[] = [
       },
       { k: 'flow', items: ['BEGIN + таймауты', 'DOWN SQL новых → старых', 'Проверка схемы', 'HEAD := выбранный коммит', 'COMMIT'] },
       { k: 'note', tone: 'warning', text: 'Откат не удаляет коммиты: они остаются брошенной веткой. Данные колонок и таблиц, удалённых откатом, не восстанавливаются.' },
+      { k: 'h', text: 'Откатить ветку, оставив изменения (git reset --soft)' },
+      { k: 'p', text: 'Если нужно перейти к предыдущему коммиту, но не отменять изменения в базе: правый клик по коммиту → **Откатить ветку к этому коммиту (без изменения БД)…**. Цель может быть более ранним коммитом или коммитом локальной брошенной линии.' },
+      {
+        k: 'ul',
+        items: [
+          'SQL не выполняется: схема, данные и уже незакоммиченные правки остаются в базе.',
+          '`HEAD` активного окружения переносится на выбранный коммит; всё отличие живой схемы от нового `HEAD` показывается в Working Tree как незакоммиченные изменения.',
+          'Коммиты, ушедшие из ветки, остаются в графе брошенной линией — их можно вернуть тем же действием. Другие окружения не меняются, push не выполняется.',
+        ],
+      },
       { k: 'h', text: 'Сброс незакоммиченных изменений (git reset --hard HEAD)' },
       {
         k: 'ul',
@@ -283,7 +293,7 @@ const RU: Section[] = [
       },
       { k: 'note', tone: 'warning', text: 'Event triggers пакет устанавливает, только если его выполняет SUPERUSER. На PostgreSQL 11 пакет с `ALTER TYPE … ADD VALUE` не пройдёт — используйте Push или слепок.' },
       { k: 'h', text: 'CI/CD и Git' },
-      { k: 'code', lang: 'bash', code: '# ночная проверка дрейфа: код 2 — схему меняли мимо контроля версий\njava -jar VodianoyBase-1.9.10.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown-отчёт для Merge Request; код 2 при опасных изменениях\njava -jar VodianoyBase-1.9.10.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
+      { k: 'code', lang: 'bash', code: '# ночная проверка дрейфа: код 2 — схему меняли мимо контроля версий\njava -jar VodianoyBase-1.9.11.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown-отчёт для Merge Request; код 2 при опасных изменениях\njava -jar VodianoyBase-1.9.11.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
       { k: 'p', text: '**📁 Экспорт в Git-папку** раскладывает схему по файлу на объект (`schema/tables`, `views`, `functions` …, `migrations/`) — для код-ревью в GitLab / GitHub.' },
     ],
   },
@@ -387,7 +397,7 @@ const RU: Section[] = [
         k: 'ul',
         items: [
           'Удалить или переставить значение ENUM PostgreSQL не умеет — программа покажет `MANUAL ACTION REQUIRED`.',
-          'Правый клик по коммиту в графе — меню: обратить, откатить, создать ветку, слепок, .SQL, скопировать хэш / сообщение, удалить. Именованных веток нет: «Создать ветку отсюда» предлагает откатить базу к коммиту или накатить историю до него в другое окружение.',
+          'Правый клик по коммиту в графе — меню: обратить, откатить БД, откатить ветку без изменения БД, создать ветку, слепок, .SQL, скопировать хэш / сообщение, удалить. Именованных веток нет: «Создать ветку отсюда» предлагает откатить базу к коммиту или накатить историю до него в другое окружение.',
           'Смена секционирования (обычная таблица ↔ `PARTITION BY`, другой ключ) — таблица пересоздаётся: строки копируются во временную таблицу и возвращаются, внешние ключи, view и serial-последовательности восстанавливаются. Строка вне всех партиций останавливает миграцию целиком.',
           'Справочник больше 10 000 строк перестаёт сравниваться («превышен лимит» в списке справочников).',
           'Коммиты старых версий не содержат функций, триггеров, ENUM: при сравнении с ними эти категории пропускаются, первый новый коммит их запишет.',
@@ -411,7 +421,7 @@ const EN: Section[] = [
       {
         k: 'ul',
         items: [
-          '**One jar, no Docker.** `java -jar VodianoyBase-1.9.10.jar`, then http://localhost:8765. The UI is built in; nothing is installed on the servers.',
+          '**One jar, no Docker.** `java -jar VodianoyBase-1.9.11.jar`, then http://localhost:8765. The UI is built in; nothing is installed on the servers.',
           '**History in the database.** Every database keeps its commits in the `_pgvc` schema. A commit has the same hash on Dev, Stage and Prod — that is how the shared graph knows where each database is.',
           '**Environment** — a connection to one database (Dev, Test, Stage, Prod, a customer). Colored badges in the graph show the `HEAD` of every environment.',
           '**Working Tree** — what changed in the database since the last commit (like uncommitted files in Git).',
@@ -438,7 +448,7 @@ const EN: Section[] = [
           ['Work as usual', 'Change the schema in any IDE or with **New SQL Migration**, commit, and move changes to other environments with **Sync / Push to Env**.'],
         ],
       },
-      { k: 'code', lang: 'bash', code: 'mvn clean package                        # build: target/VodianoyBase-1.9.10.jar\njava -jar target/VodianoyBase-1.9.10.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.10.jar --server.port=9000   # another port' },
+      { k: 'code', lang: 'bash', code: 'mvn clean package                        # build: target/VodianoyBase-1.9.11.jar\njava -jar target/VodianoyBase-1.9.11.jar     # http://localhost:8765\njava -jar VodianoyBase-1.9.11.jar --server.port=9000   # another port' },
       { k: 'note', tone: 'warning', text: 'Connections are stored in `pgvc-environments.json` next to the jar, **passwords in plain text**. Do not publish the file or add it to Git. By default the application listens on `127.0.0.1` only.' },
       { k: 'h', text: 'Top bar' },
       {
@@ -532,6 +542,16 @@ const EN: Section[] = [
       },
       { k: 'flow', items: ['BEGIN + timeouts', 'DOWN SQL newest → oldest', 'Schema check', 'HEAD := selected commit', 'COMMIT'] },
       { k: 'note', tone: 'warning', text: 'A rollback does not delete commits: they stay as an abandoned branch. Data of columns and tables dropped by the rollback is not restored.' },
+      { k: 'h', text: 'Rolling the branch back while keeping the changes (git reset --soft)' },
+      { k: 'p', text: 'To go to a previous commit without reverting anything in the database: right-click the commit → **Roll back branch to here (no DB changes)…**. The target may be an earlier commit or a commit of a local abandoned line.' },
+      {
+        k: 'ul',
+        items: [
+          'No SQL runs: the schema, the data and the changes that were already uncommitted stay in the database.',
+          '`HEAD` of the active environment moves to the selected commit; everything that differs between the live schema and the new `HEAD` appears in the Working Tree as uncommitted changes.',
+          'Commits that leave the branch stay in the graph as an abandoned line and can be brought back with the same action. Other environments are not changed; nothing is pushed.',
+        ],
+      },
       { k: 'h', text: 'Discarding uncommitted changes (git reset --hard HEAD)' },
       {
         k: 'ul',
@@ -648,7 +668,7 @@ const EN: Section[] = [
       },
       { k: 'note', tone: 'warning', text: 'The bundle installs the event triggers only when a SUPERUSER runs it. On PostgreSQL 11 a bundle with `ALTER TYPE … ADD VALUE` fails — use Push or a snapshot.' },
       { k: 'h', text: 'CI/CD and Git' },
-      { k: 'code', lang: 'bash', code: '# nightly drift check: exit code 2 = the schema was changed outside of version control\njava -jar VodianoyBase-1.9.10.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown report for a Merge Request; exit code 2 on dangerous changes\njava -jar VodianoyBase-1.9.10.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
+      { k: 'code', lang: 'bash', code: '# nightly drift check: exit code 2 = the schema was changed outside of version control\njava -jar VodianoyBase-1.9.11.jar --cli --action=check-drift --env=prod --output=drift.md\n# Markdown report for a Merge Request; exit code 2 on dangerous changes\njava -jar VodianoyBase-1.9.11.jar --cli --action=diff-report --env=stage --snapshot=release.pgsnap.json --output=pr-comment.md --fail-on=dangerous' },
       { k: 'p', text: '**📁 Export Git Folder** writes the schema as one file per object (`schema/tables`, `views`, `functions` …, `migrations/`) — for code review in GitLab / GitHub.' },
     ],
   },
@@ -752,7 +772,7 @@ const EN: Section[] = [
         k: 'ul',
         items: [
           'Dropping or reordering an ENUM value is impossible in PostgreSQL — the application shows `MANUAL ACTION REQUIRED`.',
-          'Right-click a commit in the graph for its menu: revert, roll back, create a branch, snapshot, .SQL, copy hash / message, delete. There are no named branches: "Create branch here" offers to roll a database back to the commit or to push the history up to it into another environment.',
+          'Right-click a commit in the graph for its menu: revert, roll back the DB, roll back the branch without changing the DB, create a branch, snapshot, .SQL, copy hash / message, delete. There are no named branches: "Create branch here" offers to roll a database back to the commit or to push the history up to it into another environment.',
           'Changing the partitioning (ordinary table ↔ `PARTITION BY`, another key) recreates the table: the rows are copied into a temporary table and back, foreign keys, views and serial sequences are restored. A row that fits no partition stops the whole migration.',
           'A reference-data table with more than 10 000 rows is no longer compared ("over the limit" in the reference-data list).',
           'Commits of older versions do not contain functions, triggers or ENUMs: comparisons with them skip these categories, the first new commit records them.',

@@ -162,6 +162,18 @@ public class VcController {
         return versionControl.rollbackToCommit(envId, request);
     }
 
+    /** What moving the branch HEAD to a commit without changing the database would do (git reset --soft). */
+    @GetMapping("/environments/{envId}/vc/soft-reset-plan")
+    public SoftResetPlan softResetPlan(@PathVariable String envId, @RequestParam("target") String targetHash) {
+        return versionControl.getSoftResetPlan(envId, targetHash);
+    }
+
+    /** Moves the branch HEAD to a commit, keeps the live schema and shows the difference as uncommitted changes. */
+    @PostMapping("/environments/{envId}/vc/soft-reset")
+    public SoftResetResult softReset(@PathVariable String envId, @RequestBody SoftResetRequest request) {
+        return versionControl.softResetToCommit(envId, request);
+    }
+
     // ------------------------------------------------------------------ all environments
 
     /** Commits of all environments in one graph with the HEAD badge of every environment. */

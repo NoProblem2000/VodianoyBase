@@ -26,6 +26,7 @@ import { RevertModal } from './components/RevertModal';
 import { RollbackModal } from './components/RollbackModal';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import { SnapshotSyncModal } from './components/SnapshotSyncModal';
+import { SoftResetModal } from './components/SoftResetModal';
 import { SyncModal } from './components/SyncModal';
 import { ToastProvider, useToast } from './components/Toasts';
 import { TopBar } from './components/TopBar';
@@ -39,6 +40,7 @@ type ModalState =
   | { kind: 'sync'; source?: string; tip?: string }
   | { kind: 'rollback'; target: string }
   | { kind: 'revert'; target: string }
+  | { kind: 'soft-reset'; target: string }
   | { kind: 'branch'; target: string }
   | { kind: 'about' }
   | { kind: 'delete'; target: string }
@@ -101,6 +103,13 @@ function Workspace() {
   function revertBlockedReason(commit: GraphCommit): string | null {
     if (!activeEnv || !ready || !activeHead) return t('app.revertUnavailable');
     if (!activeAncestors.has(commit.hash)) return t('app.revertNotInHistory', { name: activeEnv.name });
+    return null;
+  }
+
+  function softResetBlockedReason(commit: GraphCommit): string | null {
+    if (!activeEnv || !ready || !activeHead) return t('app.softResetUnavailable');
+    if (commit.hash === activeHead) return t('app.softResetAlreadyHere', { name: activeEnv.name });
+    if (!commit.environments.includes(activeEnv.id)) return t('app.softResetNotLocal', { name: activeEnv.name });
     return null;
   }
 
@@ -425,9 +434,11 @@ function Workspace() {
             actions={{
               revertBlocked: revertBlockedReason(c),
               rollbackBlocked: rollbackBlockedReason(c),
+              softResetBlocked: softResetBlockedReason(c),
               deleteBlocked: deleteBlockedReason(c),
               onRevert: () => setModal({ kind: 'revert', target: c.hash }),
               onRollback: () => setModal({ kind: 'rollback', target: c.hash }),
+              onSoftReset: () => setModal({ kind: 'soft-reset', target: c.hash }),
               onCreateBranch: () => setModal({ kind: 'branch', target: c.hash }),
               onExportSnapshot: () => void exportSnapshot(sourceOf(c), c.hash),
               onExportSql: () => setModal({ kind: 'export', source: sourceOf(c), from: c.parentHash, to: c.hash }),
@@ -440,6 +451,14 @@ function Workspace() {
       })()}
       {modal.kind === 'rollback' && activeEnv && (
         <RollbackModal env={activeEnv} targetHash={modal.target} onDone={(r) => void afterChange(r.newHead)} onClose={closeModal} />
+      )}
+      {modal.kind === 'soft-reset' && activeEnv && (
+        <SoftResetModal
+          env={activeEnv}
+          targetHash={modal.target}
+          onDone={() => void afterChange(WORKING_TREE_ID)}
+          onClose={closeModal}
+        />
       )}
     </div>
   );

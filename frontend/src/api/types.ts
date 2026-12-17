@@ -261,6 +261,23 @@ export interface RollbackResult {
   verified: boolean;
 }
 
+/** What moving the branch HEAD to a commit without changing the database (git reset --soft) would do. */
+export interface SoftResetPlan {
+  head: string;
+  target: CommitNode;
+  /** commits that leave the branch, newest first; they stay in the graph as an abandoned line */
+  commitsToLeave: CommitNode[];
+  /** commits that become reachable from the new HEAD (target on another line), newest first */
+  commitsToEnter: CommitNode[];
+}
+
+export interface SoftResetResult {
+  previousHead: string;
+  newHead: string;
+  commitsToLeave: CommitNode[];
+  commitsToEnter: CommitNode[];
+}
+
 export interface GraphCommit {
   hash: string;
   parentHash: string | null;

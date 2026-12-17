@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Camera, ClipboardCopy, FileCode2, GitBranchPlus, Hash, RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import { Camera, ClipboardCopy, FileCode2, GitBranch, GitBranchPlus, Hash, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import type { GraphCommit } from '../api/types';
 import { firstLine, shortHash } from '../lib/format';
 import { useI18n } from '../i18n';
@@ -8,9 +8,11 @@ export interface CommitMenuActions {
   /** null when the action is available; otherwise why it is not (shown as a tooltip, the item is disabled) */
   revertBlocked: string | null;
   rollbackBlocked: string | null;
+  softResetBlocked: string | null;
   deleteBlocked: string | null;
   onRevert: () => void;
   onRollback: () => void;
+  onSoftReset: () => void;
   onCreateBranch: () => void;
   onExportSnapshot: () => void;
   onExportSql: () => void;
@@ -52,6 +54,7 @@ export function CommitContextMenu({ commit, x, y, actions, onClose }: Props) {
     [
       { id: 'revert', icon: <Undo2 size={14} />, label: t('ctx.revert'), run: actions.onRevert, blocked: actions.revertBlocked },
       { id: 'rollback', icon: <RotateCcw size={14} />, label: t('ctx.rollback'), run: actions.onRollback, blocked: actions.rollbackBlocked },
+      { id: 'softReset', icon: <GitBranch size={14} />, label: t('ctx.softReset'), run: actions.onSoftReset, blocked: actions.softResetBlocked },
       { id: 'branch', icon: <GitBranchPlus size={14} />, label: t('ctx.branch'), run: actions.onCreateBranch },
     ],
     [

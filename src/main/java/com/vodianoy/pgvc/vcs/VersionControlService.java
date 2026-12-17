@@ -547,6 +547,69 @@ public class VersionControlService {
         return new RollbackPlan(head, targetHash, chain.stream().map(CommitRecord::toNode).toList(), rollbackSql(chain));
     }
 
+    // ------------------------------------------------------------------ soft reset of the branch (keep the schema)
+
+    /** What moving HEAD to {@code targetHash} without executing SQL would change in the branch. */
+    public SoftResetPlan getSoftResetPlan(String envId, String targetHash) {
+        String head = storage.getHead(envId).orElseThrow(() ->
+                ApiException.conflict("softReset.noCommits", envId));
+        CommitRecord target = requireSoftResetTarget(envId, head, targetHash);
+        return softResetPlan(envId, head, target);
+    }
+
+    /**
+     * Moves HEAD of {@code envId} to {@code targetHash} (git reset --soft): no SQL runs and the live schema, data,
+     * DDL audit log and other environments stay untouched, so the difference becomes uncommitted changes in the
+     * working tree. Commits that leave the branch stay in the commit table as an abandoned line.
+     */
+    public SoftResetResult softResetToCommit(String envId, SoftResetRequest request) {
+        if (request == null || isBlank(request.targetHash())) {
+            throw ApiException.badRequest("softReset.targetRequired");
+        }
+        return environments.getTransactionTemplate(envId).execute(tx -> {
+            storage.lockHistory(envId);
+            String head = storage.getHead(envId).orElseThrow(() ->
+                    ApiException.conflict("softReset.noCommits", envId));
+            if (!isBlank(request.expectedHead()) && !request.expectedHead().equals(head)) {
+                throw ApiException.conflict("softReset.headMoved", envId, shortHash(head));
+            }
+            CommitRecord target = requireSoftResetTarget(envId, head, request.targetHash());
+            SoftResetPlan plan = softResetPlan(envId, head, target);
+            storage.setHead(envId, target.getHash());
+            log.info("Soft-reset {} from {} to {} ({} commits left the branch, {} entered)", envId, shortHash(head),
+                    shortHash(target.getHash()), plan.commitsToLeave().size(), plan.commitsToEnter().size());
+            return new SoftResetResult(head, target.getHash(), plan.commitsToLeave(), plan.commitsToEnter());
+        });
+    }
+
+    private CommitRecord requireSoftResetTarget(String envId, String head, String targetHash) {
+        if (isBlank(targetHash)) {
+            throw ApiException.badRequest("softReset.targetRequired");
+        }
+        if (targetHash.equals(head)) {
+            throw ApiException.badRequest("softReset.alreadyAt", shortHash(targetHash));
+        }
+        return storage.requireCommit(envId, targetHash);
+    }
+
+    private SoftResetPlan softResetPlan(String envId, String head, CommitRecord target) {
+        Set<String> before = history.ancestors(envId, head);
+        Set<String> after = history.ancestors(envId, target.getHash());
+        List<CommitNode> leave = new ArrayList<>();
+        for (String hash : before) {
+            if (!after.contains(hash)) {
+                leave.add(storage.requireCommit(envId, hash).toNode());
+            }
+        }
+        List<CommitNode> enter = new ArrayList<>();
+        for (String hash : after) {
+            if (!before.contains(hash)) {
+                enter.add(storage.requireCommit(envId, hash).toNode());
+            }
+        }
+        return new SoftResetPlan(head, target.toNode(), leave, enter);
+    }
+
     // ------------------------------------------------------------------ revert of one commit (git revert)
 
     /**
