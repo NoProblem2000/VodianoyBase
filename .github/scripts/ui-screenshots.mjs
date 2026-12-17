@@ -656,6 +656,29 @@ await step('17n-partial-commit', async () => {
   });
   if (!r.ok()) throw new Error(`commit remaining ${r.status()}: ${await r.text()}`);
 });
+await step('17o-commit-change-groups', async () => {
+  const dev = await devId();
+  await execute(dev, 'Commit grouping demo',
+    'ALTER TABLE sales.customers ADD COLUMN group_col_one text;\nALTER TABLE sales.customers ADD COLUMN group_col_two text;', null);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByText('Commit grouping demo', { exact: true }).first().click();
+  const inspector = page.getByRole('complementary', { name: 'Inspector' });
+  const group = inspector.locator('[data-group="customers"]');
+  await group.getByText(/2 related changes: sales/).waitFor({ timeout: 10000 });
+  const column = group.getByText('sales.customers.group_col_one', { exact: true });
+  await column.waitFor({ timeout: 5000 });
+  await group.getByRole('button').first().click();
+  await column.waitFor({ state: 'detached', timeout: 5000 })
+    .catch(() => { throw new Error('the commit change group did not collapse'); });
+  await group.getByRole('button').first().click();
+  await column.waitFor({ timeout: 5000 });
+  await inspector.getByTestId('commit-toggle-all-groups').click();
+  await column.waitFor({ state: 'detached', timeout: 5000 })
+    .catch(() => { throw new Error('Collapse all did not collapse the commit change group'); });
+  await inspector.getByTestId('commit-toggle-all-groups').click();
+  await column.waitFor({ timeout: 5000 });
+  await shot('17o-commit-change-groups');
+});
 await step('18-ru-main', async () => {
   await page.getByRole('button', { name: 'RU', exact: true }).click();
   await page.getByText('Обозреватель схемы').waitFor({ timeout: 5000 });
