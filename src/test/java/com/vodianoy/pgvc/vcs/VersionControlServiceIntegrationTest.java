@@ -245,4 +245,60 @@ class VersionControlServiceIntegrationTest {
                 "ALTER TABLE sales.orders ADD COLUMN coupon text;", null, false));
         assertThat(next.changes()).extracting(ChangeItem::getObjectName).containsExactly("sales.orders.coupon");
     }
+
+    @Test
+    void softResetKeepsTheDatabaseAndShowsTheChangesAsUncommitted() throws Exception {
+        CommitNode c1 = baseline();
+        CommitNode c2 = vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Soft reset c2", "alice",
+                "CREATE TABLE sales.soft_reset_c2 (id int PRIMARY KEY);", null, false)).commit();
+        CommitNode c3 = vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Soft reset c3", "alice",
+                "CREATE TABLE sales.soft_reset_c3 (id int PRIMARY KEY);", null, false)).commit();
+        // another environment with the same history must not move
+        vc.pushCommitsToEnvironment("dev", "replica", null);
+        assertThat(storage.getHead("replica")).contains(c3.hash());
+        assertThat(vc.getWorkingTreeStatus("replica").diff().isHasChanges()).isFalse();
+
+        sql(DEV, "CREATE TABLE sales.soft_reset_dirty (id int PRIMARY KEY)");
+
+        SoftResetPlan plan = vc.getSoftResetPlan("dev", c2.hash());
+        assertThat(plan.head()).isEqualTo(c3.hash());
+        assertThat(plan.target().hash()).isEqualTo(c2.hash());
+        assertThat(plan.commitsToLeave()).extracting(CommitNode::hash).containsExactly(c3.hash());
+        assertThat(plan.commitsToEnter()).isEmpty();
+
+        assertThatThrownBy(() -> vc.softResetToCommit("dev", new SoftResetRequest(c2.hash(), "0000")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(storage.getHead("dev")).contains(c3.hash());
+
+        SoftResetResult reset = vc.softResetToCommit("dev", new SoftResetRequest(c2.hash(), c3.hash()));
+        assertThat(reset.previousHead()).isEqualTo(c3.hash());
+        assertThat(reset.newHead()).isEqualTo(c2.hash());
+        assertThat(reset.commitsToLeave()).extracting(CommitNode::hash).containsExactly(c3.hash());
+        assertThat(storage.getHead("dev")).contains(c2.hash());
+        assertThat(storage.getHead("replica")).contains(c3.hash());
+        assertThat(vc.getWorkingTreeStatus("replica").diff().isHasChanges()).isFalse();
+
+        // no SQL ran: both commit tables and the already uncommitted table are still in the database
+        assertThat(introspector.introspect("dev").getTables())
+                .containsKey("sales.soft_reset_c2")
+                .containsKey("sales.soft_reset_c3")
+                .containsKey("sales.soft_reset_dirty");
+        assertThat(vc.getWorkingTreeStatus("dev").diff().getChanges())
+                .extracting(ChangeItem::getObjectName)
+                .contains("sales.soft_reset_c3", "sales.soft_reset_dirty")
+                .doesNotContain("sales.soft_reset_c2");
+        assertThat(storage.getCommitGraph("dev").commits()).extracting(CommitNode::hash)
+                .contains(c1.hash(), c2.hash(), c3.hash());
+
+        // the earlier commit is still local, so the branch can be moved forward again
+        SoftResetPlan forward = vc.getSoftResetPlan("dev", c3.hash());
+        assertThat(forward.commitsToLeave()).isEmpty();
+        assertThat(forward.commitsToEnter()).extracting(CommitNode::hash).containsExactly(c3.hash());
+        vc.softResetToCommit("dev", new SoftResetRequest(c3.hash(), c2.hash()));
+        assertThat(storage.getHead("dev")).contains(c3.hash());
+        assertThat(vc.getWorkingTreeStatus("dev").diff().getChanges())
+                .extracting(ChangeItem::getObjectName)
+                .contains("sales.soft_reset_dirty")
+                .doesNotContain("sales.soft_reset_c3", "sales.soft_reset_c2");
+    }
 }

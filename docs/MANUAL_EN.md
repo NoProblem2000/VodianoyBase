@@ -1,6 +1,6 @@
 # VodianoyBase — User and Architecture Manual
 
-Version 1.9.10. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
+Version 1.9.11. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
 Russian): [TECHNICAL.ru.md](TECHNICAL.ru.md).
 
 The same manual is built into the UI: the **📖 Docs** button in the top bar (works offline — on an isolated site the
@@ -159,7 +159,7 @@ same hash** in every database — that is how the graph knows where each environ
 
 ### 2.1. First start
 
-1. **Start the application:** `java -jar VodianoyBase-1.9.10.jar` and open http://localhost:8765.
+1. **Start the application:** `java -jar VodianoyBase-1.9.11.jar` and open http://localhost:8765.
 2. **Add an environment:** **Environments → Add environment**: name, badge color, **Host**, **Port**, user, password
    → **Load databases**. The databases of the server (with comments) appear on the left, the schemas of the
    picked database on the right: tick the ones to track or keep **All schemas** (schemas created later are tracked
@@ -363,6 +363,18 @@ sequenceDiagram
 > **Tip.** With uncommitted changes in the database the rollback is refused. Commit or discard them first, or enable
 > "Allow uncommitted changes".
 
+**Rolling the branch back while keeping the changes (git reset --soft).** To go to a previous commit without reverting
+anything in the database, right-click the commit → **Roll back branch to here (no DB changes)…**. The target may be an
+earlier commit of the current branch or a commit of its local abandoned line (it must be in the local history of the
+environment). The dialog lists the commits that leave the branch and those that enter from another line.
+
+1. Confirm **Move branch**. No SQL runs; the schema and data do not change.
+2. `HEAD` of the active environment moves to the selected commit. Everything that differs between the live schema and
+   the new `HEAD` — including changes that were already uncommitted — stays in the database and appears in the Working
+   Tree as uncommitted changes.
+3. Commits that leave the branch stay in the graph as an abandoned line and can be brought back with the same action by
+   selecting the former commit. Other environments are not changed; nothing is pushed.
+
 ### 3.4. Reverting one commit (Revert Commit)
 
 Like `git revert <hash>`: undoes the changes of **one** commit — even from the middle of the history — with a **new
@@ -382,9 +394,9 @@ chain, Revert only the chosen commit.
 ### 3.5. Commit context menu
 
 Right-clicking a commit in the graph opens a menu (instead of the browser's): **Revert Commit…**, **Rollback DB to
-here…**, **Create branch here…**, **Export snapshot (.pgsnap.json)**, **Export .SQL of this commit**, **Copy Commit
-Hash**, **Copy Message**, **Delete Commit…**. It closes on a click outside or Escape; unavailable items are greyed out
-with a tooltip saying why.
+here…**, **Roll back branch to here (no DB changes)…**, **Create branch here…**, **Export snapshot (.pgsnap.json)**,
+**Export .SQL of this commit**, **Copy Commit Hash**, **Copy Message**, **Delete Commit…**. It closes on a click outside
+or Escape; unavailable items are greyed out with a tooltip saying why.
 
 **Create branch here** — there are no named branches, so the dialog offers the two ways to start a line at this
 commit: roll the active database back to it (its next commit starts the branch), or push the history up to it into
@@ -584,7 +596,7 @@ applied.
 | Initialize: "needs a SUPERUSER" | a superuser initializes once; afterwards an ordinary role is enough |
 | DDL does not appear in the log | check the triggers: `SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'pgvc%';` (`D` = disabled: `ALTER EVENT TRIGGER pgvc_ddl_trigger ENABLE;`) |
 | "Cannot connect" | JDBC URL, network, `pg_hba.conf`; **Test connection** shows the driver error |
-| Port 8765 is busy | `java -jar VodianoyBase-1.9.10.jar --server.port=9000` |
+| Port 8765 is busy | `java -jar VodianoyBase-1.9.11.jar --server.port=9000` |
 | The UI must be opened from another machine | `--server.address=0.0.0.0` (the UI has no authentication — internal networks only) |
 
 ### 5.4. Manual changes to the `_pgvc` schema

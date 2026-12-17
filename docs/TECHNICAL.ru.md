@@ -71,6 +71,8 @@
 | GET | `/api/environments/{id}/vc/commits/{hash}/changes` | список изменений коммита относительно родителя |
 | GET | `/api/environments/{id}/vc/rollback-plan?target={hash}` | SQL, который выполнит откат до коммита |
 | POST | `/api/environments/{id}/vc/rollback` | откат (`targetHash`, `customRollbackSql`, `allowDirty`, `skipVerification`) |
+| GET | `/api/environments/{id}/vc/soft-reset-plan?target={hash}` | план переноса HEAD без изменения БД: уходящие/приходящие коммиты |
+| POST | `/api/environments/{id}/vc/soft-reset` | перенести HEAD на коммит без SQL (`targetHash`, `expectedHead`) |
 | GET | `/api/vc/graph` | общий граф коммитов всех окружений и `HEAD` каждого (бейджи) |
 | GET | `/api/vc/compare?source=dev&target=prod` | сравнение историй и схем двух окружений |
 | POST | `/api/vc/link` | привязка (baseline): `sourceEnvironmentId`, `targetEnvironmentId`, `commitHash`, `allowSchemaDifferences`, `keepTargetCommits` |
@@ -316,6 +318,22 @@ view, последовательности (и последовательнос�
 `upSql` ячейки приводит объект в этой базе к состоянию эталона. Окно «🌐 Матрица N баз»: выбор окружений,
 загрузка слепков, выбор эталона, разовые правила (с кнопкой «Сохранить по умолчанию»), фильтр «Только различия»,
 поиск; клик по отличающейся ячейке открывает различия, предупреждения и SQL (UP / обратный).
+
+## Изменения v1.9.11
+
+**Локальный soft reset ветки (git reset --soft).** Добавлены эндпоинты:
+
+- `GET /api/environments/{envId}/vc/soft-reset-plan?target=<hash>` — план: `head`, `target`, `commitsToLeave`
+  (коммиты, переставшие быть достижимыми из HEAD, от новых к старым) и `commitsToEnter` (коммиты, ставшие
+  достижимыми с новой HEAD, если цель с другой локальной линии).
+- `POST /api/environments/{envId}/vc/soft-reset` с `{targetHash, expectedHead}` — под advisory-lock истории
+  проверяет `expectedHead` и переносит только `_pgvc.refs.HEAD` на `targetHash`. SQL не выполняется; схема, данные,
+  журнал DDL и другие окружения не меняются. Цель ищется в локальной таблице `_pgvc.commits` окружения, поэтому
+  вернуть ветку на прежний коммит можно тем же действием. Ушедшие из ветки коммиты не удаляются.
+
+Интерфейс: пункт контекстного меню «Откатить ветку к этому коммиту (без изменения БД)…», окно со списками
+уходящих/приходящих коммитов; после успеха открывается Working Tree. Интеграционный тест
+`softResetKeepsTheDatabaseAndShowsTheChangesAsUncommitted`.
 
 ## Изменения v1.9.10
 

@@ -36,6 +36,8 @@ import type {
   RollbackPlan,
   RollbackResult,
   SchemaDiffResult,
+  SoftResetPlan,
+  SoftResetResult,
   SnapshotComparison,
   SqlSafetyReport,
   WorkingTreeStatus,
@@ -176,6 +178,10 @@ export const api = {
     id: string,
     body: { targetHash: string; customRollbackSql: string | null; allowDirty: boolean; skipVerification: boolean },
   ) => post<RollbackResult>(`/environments/${e(id)}/vc/rollback`, body),
+  softResetPlan: (id: string, target: string) =>
+    get<SoftResetPlan>(`/environments/${e(id)}/vc/soft-reset-plan`, { target }),
+  softReset: (id: string, body: { targetHash: string; expectedHead: string | null }) =>
+    post<SoftResetResult>(`/environments/${e(id)}/vc/soft-reset`, body),
 
   about: () => get<AboutInfo>('/about'),
 

@@ -182,7 +182,10 @@
     "resizeInspector": "Drag to resize the panel · double-click: default width",
     "inspector": "Inspector",
     "revertUnavailable": "Revert needs a reachable environment with version control and commits",
-    "revertNotInHistory": "The commit is not in the history of {{name}}"
+    "revertNotInHistory": "The commit is not in the history of {{name}}",
+    "softResetUnavailable": "Moving the branch needs a reachable environment with version control and commits",
+    "softResetAlreadyHere": "{{name}} is already at this commit",
+    "softResetNotLocal": "The commit is not in the local history of {{name}}: sync or link the environment first"
   },
   "explorer": {
     "title": "Schema Explorer",
@@ -340,6 +343,17 @@
     "warning": "Reverts {{commits}} on {{env}}. Dropped tables and columns lose their data. The commits stay in the history; HEAD moves to {{hash}}.",
     "script": "Rollback script",
     "done": "{{env}} rolled back to {{hash}} ({{commits}} reverted)"
+  },
+  "softReset": {
+    "title": "Move the branch to a commit",
+    "subtitle": "{{env}} · HEAD {{head}} → {{hash}} “{{message}}”",
+    "info": "The database schema and data are not changed, and no SQL runs. Only HEAD of the {{env}} branch moves to {{hash}}. Everything that differs between the live schema and that commit, including changes that were already uncommitted, stays in the database and appears in the Working Tree as uncommitted changes.",
+    "leaving": "Commits that leave the branch (they stay in the graph as an abandoned line):",
+    "entering": "Commits that become part of the branch (from another line):",
+    "otherEnvs": "Other environments are not changed; nothing is pushed.",
+    "run": "Move branch",
+    "running": "Moving…",
+    "done": "Branch {{env}} is now at {{hash}}. Changes are shown as uncommitted."
   },
   "sync": {
     "title": "Sync / Push to Environment",
@@ -682,6 +696,7 @@
     "title": "Actions of commit {{hash}}",
     "revert": "Revert Commit…",
     "rollback": "Rollback DB to here…",
+    "softReset": "Roll back branch to here (no DB changes)…",
     "branch": "Create branch here…",
     "snapshot": "Export snapshot (.pgsnap.json)",
     "sql": "Export .SQL of this commit",
