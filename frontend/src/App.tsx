@@ -237,7 +237,7 @@ function Workspace() {
 
       <main className="grid min-h-0 flex-1" style={{ gridTemplateColumns: `280px minmax(0,1fr) ${inspector.width}px` }}>
         <aside className="flex min-h-0 flex-col border-r border-kraken-line bg-kraken-panel">
-          <SchemaExplorer snapshot={snapshot} changes={workingTree?.diff.changes ?? []} />
+          <SchemaExplorer snapshot={snapshot} changes={workingTree?.diff.changes ?? []} loading={data.schemaLoading} />
           <AuditLogPanel entries={auditLog} live={ready} />
         </aside>
 

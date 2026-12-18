@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Braces, ChevronDown, ChevronRight, Eye, Hash, Layers, ListOrdered, Puzzle, Search, Table2 } from 'lucide-react';
+import { Braces, ChevronDown, ChevronRight, Eye, Hash, Layers, ListOrdered, Loader2, Puzzle, Search, Table2 } from 'lucide-react';
 import type { ChangeItem, ChangeType, DatabaseSnapshot, TableModel } from '../api/types';
 import { relationIndicators } from '../lib/changes';
 import { useI18n, type TKey } from '../i18n';
@@ -8,6 +8,8 @@ import { ChangeBadge } from './Badges';
 interface Props {
   snapshot: DatabaseSnapshot | null;
   changes: ChangeItem[];
+  /** fresh snapshot data is on its way: show the animated placeholder instead of misleading zero counts */
+  loading: boolean;
 }
 
 type GroupId = 'tables' | 'partitions' | 'views' | 'sequences' | 'functions' | 'types' | 'extensions';
@@ -32,7 +34,7 @@ const GROUPS: { id: GroupId; label: TKey; icon: typeof Table2 }[] = [
   { id: 'extensions', label: 'explorer.extensions', icon: Puzzle },
 ];
 
-export function SchemaExplorer({ snapshot, changes }: Props) {
+export function SchemaExplorer({ snapshot, changes, loading }: Props) {
   const { t, tn } = useI18n();
   const [filter, setFilter] = useState('');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -112,7 +114,14 @@ export function SchemaExplorer({ snapshot, changes }: Props) {
     <section className="flex min-h-0 flex-1 flex-col" aria-label={t('explorer.title')}>
       <div className="flex items-center justify-between px-3 pb-2 pt-3">
         <h2 className="panel-title">{t('explorer.title')}</h2>
-        {snapshot && <span className="text-[11px] text-gray-500">{tn('plural.schemas', snapshot.schemas.length)}</span>}
+        {loading ? (
+          <span className="flex items-center gap-1 text-[11px] text-teal-300" role="status">
+            <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+            {t('explorer.loading')}
+          </span>
+        ) : (
+          snapshot && <span className="text-[11px] text-gray-500">{tn('plural.schemas', snapshot.schemas.length)}</span>
+        )}
       </div>
       <div className="relative mx-3 mb-2">
         <Search size={13} className="pointer-events-none absolute left-2.5 top-2.5 text-gray-500" />
@@ -124,9 +133,12 @@ export function SchemaExplorer({ snapshot, changes }: Props) {
           aria-label={t('explorer.filterLabel')}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-1.5 pb-2">
-        {!snapshot && <p className="px-2 py-1 text-gray-500">{t('explorer.noSchema')}</p>}
-        {snapshot &&
+      <div className="min-h-0 flex-1 overflow-auto px-1.5 pb-2" aria-busy={loading}>
+        {loading ? (
+          <ExplorerSkeleton />
+        ) : !snapshot ? (
+          <p className="px-2 py-1 text-gray-500">{t('explorer.noSchema')}</p>
+        ) : (
           GROUPS.map(({ id, label, icon: Icon }) => {
             const entries = groups[id];
             const isCollapsed = collapsed[id] ?? false;
@@ -178,8 +190,32 @@ export function SchemaExplorer({ snapshot, changes }: Props) {
                 )}
               </div>
             );
-          })}
+          })
+        )}
       </div>
     </section>
+  );
+}
+
+/** Pulsing group placeholders shown while the live schema snapshot is being loaded. */
+function ExplorerSkeleton() {
+  const { t } = useI18n();
+  return (
+    <div className="animate-pulse" aria-hidden="true" data-testid="schema-explorer-skeleton">
+      {GROUPS.map(({ id, label, icon: Icon }) => (
+        <div key={id} className="mb-1">
+          <div className="flex w-full items-center gap-1.5 px-1.5 py-1">
+            <ChevronRight size={13} className="text-gray-700" />
+            <Icon size={13} className="text-gray-600" />
+            <span className="font-medium text-gray-500">{t(label)}</span>
+            <span className="ml-auto h-2.5 w-5 rounded-full bg-kraken-raised" />
+          </div>
+          <div className="mb-1 ml-7 border-l border-kraken-line pl-2">
+            <div className="my-1 h-2.5 w-2/3 rounded bg-kraken-raised" />
+            <div className="mb-1 h-2.5 w-1/2 rounded bg-kraken-raised" />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -191,6 +191,7 @@
     "title": "Schema Explorer",
     "filter": "Filter objects",
     "filterLabel": "Filter schema objects",
+    "loading": "Loading…",
     "noSchema": "No schema loaded.",
     "tables": "Tables",
     "partitions": "Partitions",
