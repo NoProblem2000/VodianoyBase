@@ -1,0 +1,2 @@
+OK: Stage (stage) matches HEAD bba655c: no schema drift.
+exit=0

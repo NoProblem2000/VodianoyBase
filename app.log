@@ -1,0 +1,54 @@
+2026-12-18T10:14:31.375Z  INFO 5084 --- [VodianoyBase] [           main] c.vodianoy.pgvc.VodianoyBaseApplication  : Starting VodianoyBaseApplication v1.10.0 using Java 17.0.21.1 with PID 5084 (/tmp/tmp.g6RnBg6wLh/VodianoyBase.jar started by runner in /tmp/tmp.g6RnBg6wLh)
+2026-12-18T10:14:31.379Z  INFO 5084 --- [VodianoyBase] [           main] c.vodianoy.pgvc.VodianoyBaseApplication  : No active profile set, falling back to 1 default profile: "default"
+2026-12-18T10:14:32.337Z  INFO 5084 --- [VodianoyBase] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat initialized with port 18766 (http)
+2026-12-18T10:14:32.481Z  INFO 5084 --- [VodianoyBase] [           main] c.v.p.e.EnvironmentManagerService        : Environments file: /tmp/tmp.g6RnBg6wLh/pgvc-environments.json (0 environment(s))
+2026-12-18T10:14:32.785Z  INFO 5084 --- [VodianoyBase] [           main] o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat started on port 18766 (http) with context path '/'
+2026-12-18T10:14:32.805Z  INFO 5084 --- [VodianoyBase] [           main] c.vodianoy.pgvc.VodianoyBaseApplication  : Started VodianoyBaseApplication in 1.811 seconds (process running for 2.177)
+2026-12-18T10:14:33.837Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-2] c.v.p.e.EnvironmentManagerService        : Environment added: Dev (dev)
+2026-12-18T10:14:33.854Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-4] c.v.p.e.EnvironmentManagerService        : Environment added: Stage (stage)
+2026-12-18T10:14:33.863Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-6] c.v.p.e.EnvironmentManagerService        : Environment added: Prod (prod)
+2026-12-18T10:14:33.871Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-7] c.v.p.e.EnvironmentManagerService        : Environment added: QA (qa)
+2026-12-18T10:14:33.879Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-8] c.v.p.e.EnvironmentManagerService        : Environment added: Customer (customer)
+2026-12-18T10:14:34.120Z  INFO 5084 --- [VodianoyBase] [1-18766-exec-10] c.v.pgvc.storage.PgVcStorageService      : Version control initialized in environment dev
+2026-12-18T10:14:34.282Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-1] c.v.pgvc.vcs.VersionControlService       : Committed 6bbb81872b on dev: Baseline: sales, billing and partitioned events
+2026-12-18T10:14:34.345Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-3] c.v.pgvc.storage.PgVcStorageService      : Version control initialized in environment prod
+2026-12-18T10:14:34.493Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-3] c.v.pgvc.vcs.VersionControlService       : Pushed 1 commit(s) dev -> prod: HEAD <none> -> 6bbb81872b
+2026-12-18T10:14:34.529Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-4] c.v.pgvc.storage.PgVcStorageService      : Version control initialized in environment qa
+2026-12-18T10:14:34.584Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-5] c.v.pgvc.vcs.VersionControlService       : Committed b118bfeb74 on qa: QA baseline
+2026-12-18T10:14:34.662Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-6] c.v.pgvc.vcs.VersionControlService       : Executed and committed 6527e5bb17 on dev in 3 ms: Add customer notes
+2026-12-18T10:14:34.750Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-7] c.v.pgvc.vcs.VersionControlService       : Executed and committed 088e68194a on dev in 3 ms: Index notes by customer
+2026-12-18T10:14:34.804Z  INFO 5084 --- [VodianoyBase] [1-18766-exec-10] c.v.pgvc.storage.PgVcStorageService      : Version control initialized in environment stage
+2026-12-18T10:14:35.056Z  INFO 5084 --- [VodianoyBase] [1-18766-exec-10] c.v.pgvc.vcs.VersionControlService       : Pushed 3 commit(s) dev -> stage: HEAD <none> -> 088e68194a
+2026-12-18T10:14:35.113Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-9] c.v.pgvc.vcs.VersionControlService       : Executed and committed 9ea36dfe27 on dev in 3 ms: Add February partition
+2026-12-18T10:14:35.184Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-1] c.v.pgvc.vcs.VersionControlService       : Executed and committed 731c3daa5a on prod in 1 ms: Prod hotfix: index orders by status
+2026-12-18T10:15:15.554Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-2] c.v.pgvc.vcs.VersionControlService       : Discarded 1 of 3 uncommitted change(s) in dev (2 left, 1 audit entries removed)
+2026-12-18T10:15:20.865Z  INFO 5084 --- [VodianoyBase] [1-18766-exec-10] c.v.pgvc.vcs.VersionControlService       : Committed bba655c9f8 on dev: Customer phone, rename note to remark
+2026-12-18T10:15:21.976Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-7] c.v.pgvc.vcs.VersionControlService       : Pushed 2 commit(s) dev -> stage: HEAD 088e68194a -> bba655c9f8
+2026-12-18T10:15:23.239Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-3] c.v.pgvc.vcs.VersionControlService       : Executed and committed aa4f4ffc3b on dev in 2 ms: Add coupons
+2026-12-18T10:15:28.910Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-6] c.v.pgvc.vcs.VersionControlService       : Rolled back dev from aa4f4ffc3b to 088e68194a
+2026-12-18T10:15:31.743Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-9] c.v.pgvc.vcs.VersionControlService       : Linked qa to the history of dev at 6bbb81872b (previous HEAD b118bfeb74, 1 own commit(s) deleted)
+2026-12-18T10:15:32.709Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-6] c.v.pgvc.vcs.VersionControlService       : Pushed 2 commit(s) dev -> qa: HEAD 6bbb81872b -> 088e68194a
+2026-12-18T10:15:38.774Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-8] c.v.pgvc.vcs.CommitDeletionService       : Deleted 1 commit(s) (BRANCH aa4f4ffc3b) from {dev=1}
+2026-12-18T10:15:43.995Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-3] c.v.pgvc.storage.PgVcStorageService      : Version control initialized in environment customer
+2026-12-18T10:15:44.046Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-3] c.v.pgvc.vcs.VersionControlService       : Executed and committed 8d1bdefbaa on customer in 5 ms: Sync with external snapshot [088e681]
+2026-12-18T10:15:44.047Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-3] c.v.pgvc.snapshot.SnapshotSyncService    : Applied external snapshot 088e681 to customer: commit 8d1bdef
+2026-12-18T10:15:48.706Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-7] c.v.pgvc.vcs.VersionControlService       : Dry-run on dev: 1 step(s) in 65 ms, 1 change(s), rolled back
+2026-12-18T10:15:49.782Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-9] c.v.pgvc.vcs.VersionControlService       : Executed 1 steps and committed a13c4c6afc on dev in 95 ms: Index ledger by account (zero-downtime)
+2026-12-18T10:15:50.819Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-7] c.v.pgvc.matrix.MatrixCompareService     : Matrix of 6 databases (baseline Dev): 22 objects, 6 differ
+2026-12-18T10:15:52.670Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-8] c.v.pgvc.matrix.MatrixCompareService     : Matrix of 6 databases (baseline Dev): 21 objects, 5 differ
+2026-12-18T10:15:54.165Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-2] c.v.pgvc.settings.DiffSettingsService    : Default ignore rules saved: ignored: tablespaces; owners & grants; objects customer_only
+2026-12-18T10:15:55.880Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-4] c.v.pgvc.settings.DiffSettingsService    : Default ignore rules saved: ignored: tablespaces; owners & grants
+2026-12-18T10:15:56.051Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-8] c.v.pgvc.refdata.ReferenceDataService    : dev: sales.customers is tracked as reference data (0 rows)
+2026-12-18T10:15:57.825Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-6] c.v.p.g.GitDirectoryExporterService      : Git export of dev @ a13c4c6: 28 files
+2026-12-18T10:15:59.354Z  INFO 5084 --- [VodianoyBase] [1-18766-exec-10] c.v.p.g.GitDirectoryExporterService      : Git export of dev @ a13c4c6: 28 files
+2026-12-18T10:15:59.357Z  INFO 5084 --- [VodianoyBase] [1-18766-exec-10] c.v.p.g.GitDirectoryExporterService      : Git export of dev written to /tmp/ui-artifacts/git-export: 28 written, 0 unchanged, 0 deleted
+2026-12-18T10:16:02.896Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-2] c.v.pgvc.vcs.VersionControlService       : Executed and committed 75f45e5f67 on dev in 78 ms: Lost demo table
+2026-12-18T10:16:05.553Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-1] c.v.pgvc.vcs.VersionControlService       : Discarded 1 of 1 uncommitted change(s) in dev (0 left, 2 audit entries removed)
+2026-12-18T10:16:05.590Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-5] c.v.pgvc.vcs.VersionControlService       : Executed and committed b56303b202 on dev in 2 ms: Revert demo: notes archive
+2026-12-18T10:16:10.716Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-4] c.v.pgvc.vcs.VersionControlService       : Executed and committed 76ce828065 on dev in 0 ms: Revert "Revert demo: notes archive"
+2026-12-18T10:16:10.718Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-4] c.v.pgvc.vcs.VersionControlService       : Reverted b56303b202 on dev with commit 76ce828065
+2026-12-18T10:16:12.541Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-6] c.v.pgvc.vcs.VersionControlService       : Executed and committed be1bf0f137 on dev in 2 ms: Zero-downtime demo table
+2026-12-18T10:16:16.618Z  INFO 5084 --- [VodianoyBase] [1-18766-exec-10] c.v.pgvc.vcs.VersionControlService       : Discarded 1 of 1 uncommitted change(s) in dev (0 left, 2 audit entries removed)
+2026-12-18T10:16:20.337Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-3] c.v.pgvc.vcs.VersionControlService       : Quick fix CROSS_SCHEMA_SEQUENCE applied to mdc.mnemo_schemes.id in dev
+2026-12-18T10:16:58.909Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-2] c.v.pgvc.vcs.VersionControlService       : Executed and committed 7558a04877 on dev in 0 ms: Commit grouping demo
+2026-12-18T10:17:03.793Z  INFO 5084 --- [VodianoyBase] [.1-18766-exec-2] c.v.pgvc.matrix.MatrixCompareService     : Matrix of 5 databases (baseline Dev): 26 objects, 10 differ
