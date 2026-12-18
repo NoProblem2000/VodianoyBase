@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { useI18n } from '../i18n';
-import { splitSqlLines } from '../lib/lineDiff';
+import { splitSqlLines, type InlineSegment } from '../lib/lineDiff';
 
 /** "-- pgvc:step" separates the steps of a script; a copied script runs as one, so the markers are left out. */
 export function withoutStepMarkers(sql: string): string {
@@ -89,6 +89,7 @@ export function CodeBlock({
   actions,
   testId,
   changedLines,
+  changedSegments,
   changedTone,
 }: {
   title: ReactNode;
@@ -98,12 +99,15 @@ export function CodeBlock({
   testId?: string;
   /** per-line flags from diffLineHighlights: changed lines are tinted */
   changedLines?: boolean[];
+  /** per-line word-level segments; changed fragments are highlighted inside changed lines */
+  changedSegments?: (InlineSegment[] | null)[];
   changedTone?: 'added' | 'removed';
 }) {
   const style = TONES[tone];
   const text = sql && sql.trim() ? sql : null;
   const lines = changedLines && text ? splitSqlLines(text) : null;
   const marks = lines && changedLines && lines.length === changedLines.length ? changedLines : null;
+  const wrapDiff = !!changedSegments;
   return (
     <div data-testid={testId}>
       <div className="mb-0.5 flex items-center gap-2">
@@ -113,17 +117,38 @@ export function CodeBlock({
       </div>
       <pre className={`overflow-auto rounded border bg-kraken-bg p-2 font-mono text-[11.5px] ${style.border} ${style.code}`}>
         {marks && lines
-          ? lines.map((line, i) => (
-              <span
-                key={i}
-                className={`block w-max min-w-full whitespace-pre ${
-                  marks[i] ? (changedTone === 'removed' ? 'sql-diff-removed' : 'sql-diff-added') : ''
-                }`}
-                data-diff-line={marks[i] ? (changedTone ?? 'added') : undefined}
-              >
-                {line || '\u00a0'}
-              </span>
-            ))
+          ? lines.map((line, i) => {
+              const segments = marks[i] ? changedSegments?.[i] : null;
+              return (
+                <span
+                  key={i}
+                  className={`block ${
+                    wrapDiff ? 'whitespace-pre-wrap break-words' : 'w-max min-w-full whitespace-pre'
+                  } ${
+                    marks[i] ? (changedTone === 'removed' ? 'sql-diff-removed' : 'sql-diff-added') : ''
+                  }`}
+                  data-diff-line={marks[i] ? (changedTone ?? 'added') : undefined}
+                >
+                  {segments
+                    ? segments.map((segment, k) => (
+                        <span
+                          key={k}
+                          className={
+                            segment.changed
+                              ? changedTone === 'removed'
+                                ? 'sql-diff-inline-removed'
+                                : 'sql-diff-inline-added'
+                              : undefined
+                          }
+                          data-diff-segment={segment.changed ? changedTone ?? 'added' : undefined}
+                        >
+                          {segment.text}
+                        </span>
+                      ))
+                    : (line || '\u00a0')}
+                </span>
+              );
+            })
           : (text ?? '—')}
       </pre>
     </div>

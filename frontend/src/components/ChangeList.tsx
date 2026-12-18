@@ -3,7 +3,7 @@ import { ChevronRight, Package, Play, Undo2, Wrench } from 'lucide-react';
 import type { ChangeItem, ChangeType, QuickFix } from '../api/types';
 import { groupChanges, type ChangeGroup } from '../lib/changeGroups';
 import { CHANGE_CLASSES } from '../lib/changes';
-import { diffLineHighlights } from '../lib/lineDiff';
+import { diffLineHighlights, type LineDiffHighlights } from '../lib/lineDiff';
 import { useI18n } from '../i18n';
 import { ChangeBadge } from './Badges';
 import { CodeBlock } from './CodeBlock';
@@ -43,18 +43,16 @@ interface Props {
 const TYPE_ORDER: ChangeType[] = ['ADDED', 'MODIFIED', 'RENAMED', 'DELETED'];
 
 /**
- * A changed function / procedure is shown as two CREATE OR REPLACE statements (UP = new, DOWN = old). Highlight the
- * lines that actually differ between them; for other objects UP and DOWN are different operations and are not diffed.
+ * For a MODIFIED / RENAMED change UP and DOWN show the new and the old version of the object (functions, views,
+ * comments, column definitions, triggers, indexes, access rules ...). Highlight changed lines on both sides and,
+ * where changed line blocks pair up, the changed words inside them. ADDED / DELETED objects have no old (or no new)
+ * counterpart, so their inverse statements are not diffed.
  */
-function functionSqlDiff(c: ChangeItem): { oldChanged: boolean[]; newChanged: boolean[] } | null {
-  if (c.changeType !== 'MODIFIED' || (c.objectType !== 'FUNCTION' && c.objectType !== 'PROCEDURE')) {
-    return null;
-  }
-  if (!c.upSql || !c.downSql
-    || !/CREATE\s+OR\s+REPLACE/i.test(c.upSql) || !/CREATE\s+OR\s+REPLACE/i.test(c.downSql)) {
-    return null;
-  }
-  return diffLineHighlights(c.downSql, c.upSql);
+function changeSqlDiff(c: ChangeItem): LineDiffHighlights | null {
+  if (c.changeType !== 'MODIFIED' && c.changeType !== 'RENAMED') return null;
+  if (!c.upSql?.trim() || !c.downSql?.trim()) return null;
+  const diff = diffLineHighlights(c.downSql, c.upSql);
+  return diff.oldChanged.some(Boolean) || diff.newChanged.some(Boolean) ? diff : null;
 }
 
 /** A checkbox that shows "some selected" (indeterminate). */
@@ -190,7 +188,7 @@ export function ChangeList({
     const hasBadges = !!c.dataLoss || !!c.safety || !!c.quickFixes?.length || hasPattern;
     // a warning explained by a quick fix is shown once, in the quick fix block
     const warnings = (c.warnings ?? []).filter((w) => !c.quickFixes?.some((f) => f.message === w));
-    const sqlDiff = expandable && open === i ? functionSqlDiff(c) : null;
+    const sqlDiff = expandable && open === i ? changeSqlDiff(c) : null;
     return (
       <li
         key={`${c.objectType}-${c.objectName}-${c.changeType}-${i}`}
@@ -299,6 +297,7 @@ export function ChangeList({
               sql={c.upSql}
               testId="sql-up"
               changedLines={sqlDiff?.newChanged}
+              changedSegments={sqlDiff?.newInline}
               changedTone="added"
             />
             {c.safety?.zeroDowntimeAlternativeSql && (
@@ -309,6 +308,7 @@ export function ChangeList({
               sql={c.downSql}
               testId="sql-down"
               changedLines={sqlDiff?.oldChanged}
+              changedSegments={sqlDiff?.oldInline}
               changedTone="removed"
             />
             {c.zeroDowntimeDownSql && (
