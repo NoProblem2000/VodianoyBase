@@ -260,11 +260,13 @@ export interface RollbackPlan {
   targetHash: string;
   /** commits of the current branch that are reverted, newest first */
   commitsToRevert: CommitNode[];
-  /** combined DOWN SQL of the current branch and UP SQL of the target line */
-  rollbackSql: string;
-  /** commits of the target line that are applied after the reverts, oldest first; empty for an ancestor target */
-  commitsToApply: CommitNode[];
-}
+      /** combined DOWN SQL of the current branch and UP SQL of the target line */
+      rollbackSql: string;
+      /** commits of the target line that are applied after the reverts, oldest first; empty for an ancestor target */
+      commitsToApply: CommitNode[];
+      /** the live schema already matches the target and the generated SQL is a net no-op: only HEAD moves */
+      noSqlRequired: boolean;
+    }
 
 export interface RollbackResult {
   previousHead: string;
