@@ -66,6 +66,7 @@
 | GET | `/api/environments/{id}/schema/snapshot[?schemas=a,b]` | снимок схемы из `pg_catalog` (по умолчанию — все схемы) |
 | GET | `/api/environments/{id}/vc/working-tree` | незакоммиченные изменения: список изменений, UP/DOWN SQL, перехваченный DDL |
 | POST | `/api/environments/{id}/vc/commit` | Mode A: закоммитить working tree (`message`, `author`, `upSql`, `downSql`, `expectedHead`; `changeIndexes` и `expectedTotalChanges` — для частичного коммита) |
+| POST | `/api/environments/{id}/vc/amend` | Mode A amend: `message`, `description`, `expectedHead`, `changeIndexes`, `expectedTotalChanges` — дополнить HEAD (как `git commit --amend`) |
 | POST | `/api/environments/{id}/vc/execute` | Mode B: `message`, `author`, `upSql`, `downSql`, `allowDirty`, `lockTimeout`, `statementTimeout`, `preScript`, `postScript`, `dryRun` (при `dryRun: true` — отчёт `DryRunResult`, ничего не сохраняется) |
 | GET | `/api/environments/{id}/vc/commits/{hash}` | коммит целиком: SQL, снимок схемы, история DDL |
 | GET | `/api/environments/{id}/vc/commits/{hash}/changes` | список изменений коммита относительно родителя |
@@ -331,6 +332,38 @@ view, последовательности (и последовательнос�
 `upSql` ячейки приводит объект в этой базе к состоянию эталона. Окно «🌐 Матрица N баз»: выбор окружений,
 загрузка слепков, выбор эталона, разовые правила (с кнопкой «Сохранить по умолчанию»), фильтр «Только различия»,
 поиск; клик по отличающейся ячейке открывает различия, предупреждения и SQL (UP / обратный).
+
+## Изменения v1.9.24
+
+**Amend HEAD — дополнить последний коммит рабочего дерева.** Новый `POST /api/environments/{envId}/vc/amend`
+принимает `AmendRequest(message, description, expectedHead, changeIndexes, expectedTotalChanges)` и возвращает
+`CommitResult`. Сервис `VersionControlService.amendHead` внутри одной транзакции:
+
+- проверяет `HEAD` и `expectedHead` (если сдвинулся — `commit.headMoved`), читает живой снимок и diff `HEAD → live`;
+  без незакоммиченных изменений — `amend.nothing`;
+- для частичного amend (`changeIndexes`) собирает `staged` тем же `PartialCommitSnapshotBuilder`, что и частичный
+  коммит; `expectedTotalChanges` защищает от изменившегося списка изменений;
+- считает новый снимок относительно **родителя старого HEAD** (`diff(parentSnapshot, staged,
+  DiffMode.RECORDED)`), поэтому новый `up_sql`/`down_sql` покрывают и старые изменения HEAD, и добавленные;
+  сообщение по умолчанию берётся из старого HEAD (в UI можно изменить), описание: `null` — оставить старым,
+  пустая строка — очистить; автор сохраняется, `created_at` новый, хеш пересчитывается;
+- вставляет новый `CommitRecord` с тем же `parent_hash`, переводит `HEAD` только **активного окружения** на него;
+  старый HEAD остаётся в `_pgvc.commits` (брошенная ветка), другие окружения не меняются. При полном amend
+  очищается журнал DDL до последней прочитанной записи, при частичном — остаётся, как у частичного коммита;
+  `ddl_log_history` нового коммита объединяет историю старого HEAD и текущий журнал;
+- ручные правки SQL из рабочего дерева amend не принимает: SQL всегда пересобирается по снимкам. В UI кнопка
+  заблокирована, пока SQL отредактирован вручную (подсказка `amend.editedSqlBlocked`).
+
+UI: кнопка **Amend HEAD…** в нижней панели `WorkingTreeInspector` (только при наличии `HEAD` и без ручных правок
+SQL). `AmendCommitModal` загружает детали HEAD, подставляет его сообщение/описание (старое многострочное сообщение
+переносит продолжение в описание), показывает предупреждение о новом хеше и старой брошенной ветке, число
+добавляемых изменений (если выбрана часть — предупреждает, что войдут только они), блокирует кнопки на время
+запроса и показывает отдельный тост. После успеха приложение перечитывает граф и выбирает новый коммит (или
+Working Tree, если остались невыбранные изменения).
+
+Тесты: `AmendIntegrationTest` (полный amend двух окружений с проверкой неизменного второго, частичный выбор
+изменений, отсутствие изменений и сдвинутый HEAD, amend корневого коммита; проверены родитель, автор, новый
+хеш, снимок, журнал DDL, сохранение старого коммита).
 
 ## Изменения v1.9.23
 

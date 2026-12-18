@@ -304,6 +304,87 @@ public class VersionControlService {
         });
     }
 
+    /**
+     * Amends the HEAD commit with the current working-tree changes (git commit --amend): the new commit has HEAD's
+     * parent and snapshot with the changes (all or the selected ones) added, replaces HEAD in this environment, and
+     * keeps HEAD's author. The old commit stays in the history as a branch nobody follows; other environments are not
+     * changed. The new UP/DOWN SQL is regenerated from the amended snapshots; manual SQL edits in the working tree are
+     * not used for an amend. The message/description may be changed, but default to the HEAD ones.
+     */
+    public CommitResult amendHead(String envId, AmendRequest request) {
+        return environments.getTransactionTemplate(envId).execute(tx -> {
+            storage.lockHistory(envId);
+            String headHash = storage.getHead(envId).orElseThrow(() ->
+                    ApiException.conflict("amend.noHead", envId));
+            if (request.expectedHead() != null && !request.expectedHead().isBlank()
+                    && !request.expectedHead().equals(headHash)) {
+                throw ApiException.conflict("commit.headMoved", envId, shortHash(headHash));
+            }
+            CommitRecord head = storage.requireCommit(envId, headHash);
+            DatabaseSnapshot headSnapshot = parseSnapshot(head.getSchemaSnapshotJson());
+            DatabaseSnapshot live = introspector.introspect(envId);
+            SchemaDiffResult working = diffEngine.diff(headSnapshot, live);
+            if (!working.isHasChanges()) {
+                throw ApiException.badRequest("amend.nothing");
+            }
+            if (request.expectedTotalChanges() != null
+                    && request.expectedTotalChanges() != working.getChanges().size()) {
+                throw ApiException.conflict("commit.changesMoved", envId, request.expectedTotalChanges(),
+                        working.getChanges().size());
+            }
+            Set<Integer> selected = selectedChangeIndexes(request.changeIndexes(), working.getChanges().size());
+            boolean partial = selected != null && selected.size() < working.getChanges().size();
+            DatabaseSnapshot staged;
+            if (partial) {
+                SchemaDiffResult full = diffEngine.compare(headSnapshot, live, false, null, DiffMode.APPLIED);
+                if (full.getChanges().size() != working.getChanges().size()) {
+                    throw ApiException.conflict("commit.changesMoved", envId, working.getChanges().size(),
+                            full.getChanges().size());
+                }
+                staged = PartialCommitSnapshotBuilder.build(headSnapshot, live, full, selected);
+            } else {
+                staged = live;
+            }
+            DatabaseSnapshot parentSnapshot = head.getParentHash() == null
+                    ? DatabaseSnapshot.builder().build()
+                    : parseSnapshot(storage.requireCommit(envId, head.getParentHash()).getSchemaSnapshotJson());
+            SchemaDiffResult amended = diffEngine.diff(parentSnapshot, staged, null, DiffMode.RECORDED);
+            String message = isBlank(request.message()) ? head.getMessage() : request.message().strip();
+            String description = request.description() == null ? head.getDescription()
+                    : isBlank(request.description()) ? null : request.description().strip();
+            List<AuditLogEntry> currentAudit = storage.readAuditLog(envId);
+            List<AuditLogEntry> audit = new ArrayList<>(auditHistory(head));
+            audit.addAll(currentAudit);
+            CommitRecord commit = newCommit(head.getParentHash(), head.getAuthor(), message, description,
+                    amended.getUpSql(), amended.getDownSql(), staged, audit);
+            storage.insertCommit(envId, commit);
+            storage.setHead(envId, commit.getHash());
+            int remaining = 0;
+            if (partial) {
+                remaining = diffEngine.diff(staged, live).getChanges().size();
+            } else if (!currentAudit.isEmpty()) {
+                storage.clearAuditLog(envId, currentAudit.get(currentAudit.size() - 1).id());
+            }
+            log.info("Amended HEAD {} -> {} on {} ({} working-tree change(s){})", shortHash(headHash),
+                    shortHash(commit.getHash()), envId, working.getChanges().size(),
+                    partial ? ", " + selected.size() + " selected" : "");
+            return new CommitResult(commit.toNode(), amended.getChanges(), List.of(), 0, remaining);
+        });
+    }
+
+    private List<AuditLogEntry> auditHistory(CommitRecord c) {
+        String json = c.getDdlLogHistoryJson();
+        if (isBlank(json)) {
+            return List.of();
+        }
+        try {
+            List<AuditLogEntry> entries = objectMapper.readerForListOf(AuditLogEntry.class).readValue(json);
+            return entries == null ? List.of() : entries;
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Stored DDL history cannot be read: " + e.getOriginalMessage(), e);
+        }
+    }
+
     /** Selection positions from the UI; null / empty means all changes. */
     private static Set<Integer> selectedChangeIndexes(List<Integer> changeIndexes, int totalChanges) {
         if (changeIndexes == null || changeIndexes.isEmpty()) {

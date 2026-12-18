@@ -1,6 +1,6 @@
 # VodianoyBase — User and Architecture Manual
 
-Version 1.9.23. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
+Version 1.9.24. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
 Russian): [TECHNICAL.ru.md](TECHNICAL.ru.md).
 
 The same manual is built into the UI: the **📖 Docs** button in the top bar (works offline — on an isolated site the
@@ -161,7 +161,7 @@ links, `HEAD` and offline bundles.
 
 ### 2.1. First start
 
-1. **Start the application:** `java -jar VodianoyBase-1.9.23.jar` and open http://localhost:8765.
+1. **Start the application:** `java -jar VodianoyBase-1.9.24.jar` and open http://localhost:8765.
 2. **Add an environment:** **Environments → Add environment**: name, badge color, **Host**, **Port**, user, password
    → **Load databases**. The databases of the server (with comments) appear on the left, the schemas of the
    picked database on the right: tick the ones to track or keep **All schemas** (schemas created later are tracked
@@ -214,6 +214,13 @@ graph TD
    Ctrl+Enter). `HEAD` moves. On a full commit the DDL log is cleared; on a partial commit it stays because it still
    describes the remaining uncommitted changes. The description is shown in the commit panel and in the tooltip when
    hovering over the commit in the graph.
+
+**Amend HEAD — add to the last commit.** The **Amend HEAD…** button in the Working Tree footer adds the uncommitted
+changes to the last commit of the active environment instead of creating a new commit on top. The message and
+description can be edited; the author is preserved. The new commit keeps the same parent and gets a new hash, while the
+old `HEAD` stays in history as an abandoned branch; other environments are not changed. If only some changes are
+ticked, only they are added. UP/DOWN SQL is regenerated from the amended snapshots, so the button is disabled while
+the SQL has manual edits — reset those edits first. Amend works with `HEAD` only, not with an arbitrary older commit.
 
 > **Warning.** When a table, partition or column was already dropped in the live database (e.g. in DBeaver), the
 > Working Tree marks it **💀 Data ALREADY lost in DB**: its rows are gone for good, and **Discard All Changes (Reset to
@@ -628,7 +635,7 @@ applied.
 | Initialize: "needs a SUPERUSER" | a superuser initializes once; afterwards an ordinary role is enough |
 | DDL does not appear in the log | check the triggers: `SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'pgvc%';` (`D` = disabled: `ALTER EVENT TRIGGER pgvc_ddl_trigger ENABLE;`) |
 | "Cannot connect" | JDBC URL, network, `pg_hba.conf`; **Test connection** shows the driver error |
-| Port 8765 is busy | `java -jar VodianoyBase-1.9.23.jar --server.port=9000` |
+| Port 8765 is busy | `java -jar VodianoyBase-1.9.24.jar --server.port=9000` |
 | The UI must be opened from another machine | `--server.address=0.0.0.0` (the UI has no authentication — internal networks only) |
 
 ### 5.4. Manual changes to the `_pgvc` schema

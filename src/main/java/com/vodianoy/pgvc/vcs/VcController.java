@@ -120,6 +120,12 @@ public class VcController {
         return versionControl.commitWorkingTree(envId, request);
     }
 
+    /** Mode A amend: add the working-tree changes (all or selected) to the HEAD commit (git commit --amend). */
+    @PostMapping("/environments/{envId}/vc/amend")
+    public CommitResult amend(@PathVariable String envId, @RequestBody AmendRequest request) {
+        return versionControl.amendHead(envId, request);
+    }
+
     /**
      * Mode B: execute a migration (one transaction, or one per {@code -- pgvc:step}) and commit it. With
      * {@code dryRun: true} the migration runs in a transaction that is rolled back and a {@link DryRunResult} is
