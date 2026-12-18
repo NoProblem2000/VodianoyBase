@@ -218,6 +218,7 @@ class VersionControlServiceIntegrationTest {
         RollbackPlan plan = vc.getRollbackPlan("dev", c1.hash());
         assertThat(plan.commitsToRevert()).extracting(CommitNode::hash).containsExactly(c3.hash(), c2.hash());
         assertThat(plan.commitsToApply()).isEmpty();
+        assertThat(plan.noSqlRequired()).isFalse();
         assertThat(plan.rollbackSql()).contains("-- >>> revert").contains("DROP TABLE sales.audit;");
 
         assertThatThrownBy(() -> vc.rollbackToCommit("dev", c1.hash(), "SELECT 1;"))
@@ -246,6 +247,71 @@ class VersionControlServiceIntegrationTest {
         RollbackPlan crossLine = vc.getRollbackPlan("dev", c3.hash());
         assertThat(crossLine.commitsToRevert()).extracting(CommitNode::hash).containsExactly(branch.hash());
         assertThat(crossLine.commitsToApply()).extracting(CommitNode::hash).containsExactly(c2.hash(), c3.hash());
+    }
+
+    @Test
+    void cancellingCommitsRollBackByMovingHeadWithoutRunningSql() {
+        CommitNode base = baseline();
+        CommitNode add = vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Add temp tables", "alice",
+                "CREATE TABLE sales.temp_one (id int);\nCREATE TABLE sales.temp_two (id int);", null, false)).commit();
+        CommitNode drop = vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Drop temp tables", "alice",
+                "DROP TABLE sales.temp_one;\nDROP TABLE sales.temp_two;", null, false)).commit();
+
+        RollbackPlan plan = vc.getRollbackPlan("dev", base.hash());
+        assertThat(plan.commitsToRevert()).extracting(CommitNode::hash).containsExactly(drop.hash(), add.hash());
+        assertThat(plan.commitsToApply()).isEmpty();
+        assertThat(plan.noSqlRequired()).isTrue();
+        assertThat(plan.rollbackSql()).isEmpty();
+
+        RollbackResult reset = vc.rollbackToCommit("dev", new RollbackRequest(base.hash(), null, false, false));
+        assertThat(reset.verified()).isTrue();
+        assertThat(reset.executedSql()).isEmpty();
+        assertThat(reset.revertedCommits()).extracting(CommitNode::hash).containsExactly(drop.hash(), add.hash());
+        assertThat(storage.getHead("dev")).contains(base.hash());
+        assertThat(vc.getWorkingTreeStatus("dev").diff().isHasChanges()).isFalse();
+        assertThat(storage.getCommitGraph("dev").commits()).extracting(CommitNode::hash)
+                .contains(base.hash(), add.hash(), drop.hash());
+    }
+
+    @Test
+    void cancellingWorkingTreeCommitsAlsoSkipGeneratedRollbackSql() throws Exception {
+        CommitNode base = baseline();
+        sql(DEV, "CREATE TABLE sales.temp_worktree (id int);");
+        CommitNode add = vc.commitWorkingTree("dev", new CommitRequest("Add temp table", "alice", null, null, null))
+                .commit();
+        sql(DEV, "DROP TABLE sales.temp_worktree;");
+        CommitNode drop = vc.commitWorkingTree("dev", new CommitRequest("Drop temp table", "alice", null, null, null))
+                .commit();
+
+        RollbackPlan plan = vc.getRollbackPlan("dev", base.hash());
+        assertThat(plan.commitsToRevert()).extracting(CommitNode::hash).containsExactly(drop.hash(), add.hash());
+        assertThat(plan.noSqlRequired()).isTrue();
+        assertThat(plan.rollbackSql()).isEmpty();
+    }
+
+    @Test
+    void cancellingSchemaStillRunsACustomDataChangingDownScript() throws Exception {
+        CommitNode base = baseline();
+        vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Add keeper", "alice",
+                "CREATE TABLE sales.keeper (id int PRIMARY KEY, val int);\nINSERT INTO sales.keeper VALUES (1, 10);",
+                "DROP TABLE sales.keeper;", false));
+        CommitNode target = vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Add temporary column", "alice",
+                "ALTER TABLE sales.keeper ADD COLUMN tmp int;", null, false)).commit();
+        vc.executeAndCommitSql("dev", new ExecuteMigrationRequest("Drop temporary column", "alice",
+                "ALTER TABLE sales.keeper DROP COLUMN tmp;",
+                "ALTER TABLE sales.keeper ADD COLUMN tmp int;\nUPDATE sales.keeper SET val = val + 1;", false));
+
+        RollbackPlan plan = vc.getRollbackPlan("dev", target.hash());
+        assertThat(plan.noSqlRequired()).as("custom data-changing DOWN SQL must not be skipped").isFalse();
+        assertThat(plan.rollbackSql()).contains("UPDATE sales.keeper SET val = val + 1");
+
+        RollbackResult reset = vc.rollbackToCommit("dev", new RollbackRequest(target.hash(), null, false, false));
+        assertThat(reset.verified()).isTrue();
+        assertThat(reset.executedSql()).contains("UPDATE sales.keeper SET val = val + 1");
+        assertThat(storage.getHead("dev")).contains(target.hash());
+        assertThat(queryInt(DEV, "SELECT val FROM sales.keeper WHERE id = 1")).isEqualTo(11);
+        assertThat(introspector.introspect("dev").getTables().get("sales.keeper").getColumns()).containsKey("tmp");
+        assertThat(base.hash()).isNotBlank();
     }
 
     @Test

@@ -555,6 +555,10 @@ public class VersionControlService {
      * ancestor and (for a target on another line) the up_sql of the target line - or the user's
      * {@code customRollbackSql} - in one transaction, checks that the schema now equals the snapshot of the target
      * commit, moves HEAD to the target and clears the audit log. Any error or mismatch rolls everything back.
+     *
+     * <p>When the live schema already equals the target and the generated chain consists of schema-derived SQL only
+     * ({@link RollbackPlan#noSqlRequired()}), no SQL is executed: HEAD and the audit log are updated and the same
+     * verification runs on the unchanged database.
      */
     public RollbackResult rollbackToCommit(String envId, RollbackRequest request) {
         if (isBlank(request.targetHash())) {
@@ -569,19 +573,22 @@ public class VersionControlService {
             storage.lockHistory(envId);
             String head = storage.getHead(envId).orElseThrow(() ->
                     ApiException.conflict("rollback.noCommits", envId));
-            RollbackPlan plan = rollbackPlan(envId, head, request.targetHash());
+            DatabaseSnapshot live = introspector.introspect(envId);
+            RollbackPlan plan = rollbackPlan(envId, head, request.targetHash(), live);
             CommitRecord target = storage.requireCommit(envId, request.targetHash());
 
             if (!request.allowDirty()) {
-                SchemaDiffResult drift = diffEngine.diff(headSnapshot(envId, head), introspector.introspect(envId));
+                SchemaDiffResult drift = diffEngine.diff(headSnapshot(envId, head), live);
                 if (drift.isHasChanges()) {
                     throw ApiException.conflict("rollback.dirty", summary(drift.getChanges()));
                 }
             }
 
             String sql = isBlank(request.customRollbackSql()) ? plan.rollbackSql() : request.customRollbackSql();
-            // a rollback is one transaction: CONCURRENTLY statements run as plain ones
-            runner.execute(envId, TransactionalScript.of(sql).sql(), timeouts);
+            if (!sql.isBlank()) {
+                // a rollback is one transaction: CONCURRENTLY statements run as plain ones
+                runner.execute(envId, TransactionalScript.of(sql).sql(), timeouts);
+            }
 
             boolean verify = !request.skipVerification();
             if (verify) {
@@ -594,7 +601,8 @@ public class VersionControlService {
             }
             storage.setHead(envId, target.getHash());
             storage.clearAuditLog(envId);
-            log.info("Rolled back {} from {} to {}", envId, shortHash(head), shortHash(target.getHash()));
+            log.info("Rolled back {} from {} to {}{}", envId, shortHash(head), shortHash(target.getHash()),
+                    plan.noSqlRequired() && sql.isBlank() ? " (schema already matches, no SQL executed)" : "");
             return new RollbackResult(head, target.getHash(), plan.commitsToRevert(), sql, verify, plan.commitsToApply());
         });
     }
@@ -603,7 +611,7 @@ public class VersionControlService {
     public RollbackPlan getRollbackPlan(String envId, String targetHash) {
         String head = storage.getHead(envId).orElseThrow(() ->
                 ApiException.conflict("rollback.noCommits", envId));
-        return rollbackPlan(envId, head, targetHash);
+        return rollbackPlan(envId, head, targetHash, introspector.introspect(envId));
     }
 
     // ------------------------------------------------------------------ soft reset of the branch (keep the schema)
@@ -1182,14 +1190,14 @@ public class VersionControlService {
      * Path of a hard reset: the current branch reverts to the common ancestor with the target, then the target line's
      * commits are applied. For an ancestor target only the reverts remain.
      */
-    private RollbackPlan rollbackPlan(String envId, String head, String targetHash) {
+    private RollbackPlan rollbackPlan(String envId, String head, String targetHash, DatabaseSnapshot live) {
         if (targetHash == null || targetHash.isBlank()) {
             throw ApiException.badRequest("rollback.targetRequired");
         }
         if (targetHash.equals(head)) {
             throw ApiException.badRequest("rollback.alreadyAt", shortHash(targetHash));
         }
-        storage.requireCommit(envId, targetHash);
+        CommitRecord target = storage.requireCommit(envId, targetHash);
         Set<String> headAncestors = history.ancestors(envId, head);
         List<CommitRecord> revert;
         List<CommitRecord> apply = List.of();
@@ -1203,9 +1211,52 @@ public class VersionControlService {
             Collections.reverse(revert);
             apply = new ArrayList<>(history.range(envId, common, targetHash));
         }
-        String sql = rollbackSql(revert) + applySql(apply);
+        DatabaseSnapshot targetSnapshot = parseSnapshot(target.getSchemaSnapshotJson());
+        boolean schemaMatches = !diffEngine.diff(targetSnapshot,
+                SnapshotFilter.withoutDataUntrackedIn(targetSnapshot, live)).isHasChanges();
+        // Skipping SQL is only safe when the chain is exactly the schema-derived script. Custom or data-changing
+        // scripts can have effects that are invisible in the schema snapshot (DML, setval, ...), so they must still
+        // run even though the final schema is already the target one.
+        boolean noSqlRequired = schemaMatches && generatedSql(envId, revert, true) && generatedSql(envId, apply, false);
+        String sql = noSqlRequired ? "" : rollbackSql(revert) + applySql(apply);
         return new RollbackPlan(head, targetHash, revert.stream().map(CommitRecord::toNode).toList(), sql,
-                apply.stream().map(CommitRecord::toNode).toList());
+                apply.stream().map(CommitRecord::toNode).toList(), noSqlRequired);
+    }
+
+    /**
+     * Whether the stored directional SQL of every commit in the chain is exactly what the schema diff of its parent
+     * and itself generates. Only such schema-derived SQL may be skipped when the live schema already equals the target:
+     * a custom down/up script may contain data changes that no snapshot comparison can see.
+     */
+    private boolean generatedSql(String envId, List<CommitRecord> chain, boolean downDirection) {
+        for (CommitRecord c : chain) {
+            DatabaseSnapshot before = c.getParentHash() == null
+                    ? DatabaseSnapshot.builder().build()
+                    : parseSnapshot(storage.requireCommit(envId, c.getParentHash()).getSchemaSnapshotJson());
+            DatabaseSnapshot after = parseSnapshot(c.getSchemaSnapshotJson());
+            String actual = downDirection ? c.getDownSql() : c.getUpSql();
+            boolean generated = false;
+            for (DiffMode mode : List.of(DiffMode.RECORDED, DiffMode.APPLIED)) {
+                SchemaDiffResult diff = diffEngine.diff(before, after, null, mode);
+                String expected = downDirection ? diff.getDownSql() : diff.getUpSql();
+                if (sameSqlStatements(actual, expected)) {
+                    generated = true;
+                    break;
+                }
+            }
+            if (!generated) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean sameSqlStatements(String a, String b) {
+        List<String> left = SqlScripts.statements(a == null ? "" : a).stream()
+                .map(SqlScripts::normalize).toList();
+        List<String> right = SqlScripts.statements(b == null ? "" : b).stream()
+                .map(SqlScripts::normalize).toList();
+        return left.equals(right);
     }
 
     private static String rollbackSql(List<CommitRecord> chainNewestFirst) {

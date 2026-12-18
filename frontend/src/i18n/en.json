@@ -351,14 +351,17 @@
     "subtitle": "The script runs in one transaction; the resulting schema must match the snapshot of the target commit.",
     "allowDirty": "Allow uncommitted changes",
     "confirm": "Roll back database",
+    "confirmNoSql": "Roll back without SQL",
     "rollingBack": "Rolling back…",
+    "noSql": "The database schema already matches commit {{hash}}: the changes cancel out, so no SQL is required. HEAD moves to this commit; the commits stay in the history.",
     "warning": "Reverts {{commits}} on {{env}}. Dropped tables and columns lose their data. The commits stay in the history; HEAD moves to {{hash}}.",
     "warningOtherLine": "Hard reset of {{env}} to {{hash}}: {{reverts}} are reverted (leaving the branch) and {{applies}} are applied (from the target line). Dropped tables and columns lose their data. The commits stay in the history; HEAD moves to {{hash}}.",
     "revertsTitle": "Reverted (leaving the branch):",
     "appliesTitle": "Applied (from the target line):",
     "script": "Rollback script",
     "done": "{{env}} rolled back to {{hash}} ({{commits}} reverted)",
-    "doneWithApply": "{{env}} hard reset to {{hash}} (reverted: {{reverts}}; applied: {{applies}})"
+    "doneWithApply": "{{env}} hard reset to {{hash}} (reverted: {{reverts}}; applied: {{applies}})",
+    "doneNoSql": "{{env}}: HEAD moved to {{hash}} without SQL — the schema already matched"
   },
   "softReset": {
     "title": "Move the branch to a commit",
