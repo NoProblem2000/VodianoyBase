@@ -1,6 +1,6 @@
 # VodianoyBase — User and Architecture Manual
 
-Version 1.9.26. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
+Version 1.10.0. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
 Russian): [TECHNICAL.ru.md](TECHNICAL.ru.md).
 
 The same manual is built into the UI: the **📖 Docs** button in the top bar (works offline — on an isolated site the
@@ -140,6 +140,22 @@ OIDs and attnums are compared **only within one database of one environment** (s
 `system_identifier:database_oid@environment`). Between environments objects are matched by name; moving a table, view
 or sequence to another schema under an unambiguous name is recognised as `ALTER ... SET SCHEMA`, not DROP + CREATE.
 
+Moving objects between schemas and comparing snapshots:
+
+- `ALTER ... SET SCHEMA` is a move, not `DROP`/`CREATE`. A sequence recreated by a migration in another schema (new
+  OID) is recognised by its unambiguous simple name; an `OWNED BY` difference is fixed by separate statements, and
+  several same-named sequences are distinguished by their owner table and column.
+- Derived changes of a move do not create noise: foreign keys whose only change is the referenced schema, and a
+  `DEFAULT nextval(...)` changed only because its sequence was moved or renamed, are not reported as separate changes.
+  Real FK changes (`ON UPDATE` / `ON DELETE`, columns, `NOT VALID`) and a real new `DEFAULT` are still shown.
+- In the grouped list a sequence belongs to its table by `OWNED BY` or `DEFAULT nextval(...)`, and a partition to its
+  parent table even when its only change is `SET SCHEMA`. This affects only the presentation of the list, not SQL or
+  execution order.
+- Views from PostgreSQL 14/15 and 16/17 are compared with the deparser cosmetics in mind: optional `t.col` ↔ `col`
+  prefixes in expressions, whitespace and case are not a change. Different prefixes (`a.id` ↔ `b.id`), schema names,
+  other columns or expressions still are. After `pg_upgrade` this avoids false MODIFIED entries even when the rewrite
+  rule `signature` changed.
+
 ### 1.5. Commit, snapshot and hash
 
 Every commit stores:
@@ -161,7 +177,7 @@ links, `HEAD` and offline bundles.
 
 ### 2.1. First start
 
-1. **Start the application:** `java -jar VodianoyBase-1.9.26.jar` and open http://localhost:8765.
+1. **Start the application:** `java -jar VodianoyBase-1.10.0.jar` and open http://localhost:8765.
 2. **Add an environment:** **Environments → Add environment**: name, badge color, **Host**, **Port**, user, password
    → **Load databases**. The databases of the server (with comments) appear on the left, the schemas of the
    picked database on the right: tick the ones to track or keep **All schemas** (schemas created later are tracked
@@ -209,6 +225,9 @@ graph TD
    against the schema and takes no table locks: it only assembles a snapshot from HEAD and the live schema. It does not
    wait for busy tables and does not check live rows against unselected changes: e.g. if only some `DROP NOT NULL`
    columns are ticked, the rest may contain NULL and stay uncommitted.
+   In a linked history (HEAD came from another database via Sync or Link) snapshot OIDs are not comparable: the partial
+   snapshot matches tables, views, sequences and constraints by name — including objects moved to another schema —
+   and does not confuse them with unrelated live tables.
    Checkboxes can also be ticked or unticked by dragging: press the mouse button on a checkbox and drag down — every
    checkbox on the way (including group headers) gets the same state as the first one. This works in the grouped and
    the flat list.
@@ -646,7 +665,7 @@ applied.
 | Initialize: "needs a SUPERUSER" | a superuser initializes once; afterwards an ordinary role is enough |
 | DDL does not appear in the log | check the triggers: `SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'pgvc%';` (`D` = disabled: `ALTER EVENT TRIGGER pgvc_ddl_trigger ENABLE;`) |
 | "Cannot connect" | JDBC URL, network, `pg_hba.conf`; **Test connection** shows the driver error |
-| Port 8765 is busy | `java -jar VodianoyBase-1.9.26.jar --server.port=9000` |
+| Port 8765 is busy | `java -jar VodianoyBase-1.10.0.jar --server.port=9000` |
 | The UI must be opened from another machine | `--server.address=0.0.0.0` (the UI has no authentication — internal networks only) |
 
 ### 5.4. Manual changes to the `_pgvc` schema
