@@ -1,6 +1,6 @@
 # VodianoyBase — User and Architecture Manual
 
-Version 1.9.21. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
+Version 1.9.22. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
 Russian): [TECHNICAL.ru.md](TECHNICAL.ru.md).
 
 The same manual is built into the UI: the **📖 Docs** button in the top bar (works offline — on an isolated site the
@@ -161,7 +161,7 @@ links, `HEAD` and offline bundles.
 
 ### 2.1. First start
 
-1. **Start the application:** `java -jar VodianoyBase-1.9.21.jar` and open http://localhost:8765.
+1. **Start the application:** `java -jar VodianoyBase-1.9.22.jar` and open http://localhost:8765.
 2. **Add an environment:** **Environments → Add environment**: name, badge color, **Host**, **Port**, user, password
    → **Load databases**. The databases of the server (with comments) appear on the left, the schemas of the
    picked database on the right: tick the ones to track or keep **All schemas** (schemas created later are tracked
@@ -342,7 +342,8 @@ all environments are merged by hash.
   log show the selected database; the badge of the active one reads "● DEV". Next to the selector — the quick picker
   of the tracked schemas of the active database; next to Refresh — how long it took ("Refreshed in 120 ms"). While the
   Schema Explorer waits for a fresh snapshot (initial load, refresh or new DDL), it shows an animated placeholder and
-  "Loading…" instead of stale or zero counts.
+  "Loading…" instead of stale or zero counts. Tables are grouped by schema: a schema header can be collapsed or
+  expanded, and its number shows how many tables the schema has.
 - **Moving a database to another line** is possible when the wanted commit is already in the local history of the
   environment: select it and press **Rollback DB to here** — this is a hard reset, the schema and data become those of
   its snapshot. If the wanted line's commit is not in the local history, the sequence is: 1) **Rollback** to the common
@@ -622,7 +623,7 @@ applied.
 | Initialize: "needs a SUPERUSER" | a superuser initializes once; afterwards an ordinary role is enough |
 | DDL does not appear in the log | check the triggers: `SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'pgvc%';` (`D` = disabled: `ALTER EVENT TRIGGER pgvc_ddl_trigger ENABLE;`) |
 | "Cannot connect" | JDBC URL, network, `pg_hba.conf`; **Test connection** shows the driver error |
-| Port 8765 is busy | `java -jar VodianoyBase-1.9.21.jar --server.port=9000` |
+| Port 8765 is busy | `java -jar VodianoyBase-1.9.22.jar --server.port=9000` |
 | The UI must be opened from another machine | `--server.address=0.0.0.0` (the UI has no authentication — internal networks only) |
 
 ### 5.4. Manual changes to the `_pgvc` schema
