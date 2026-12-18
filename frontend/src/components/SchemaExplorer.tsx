@@ -110,6 +110,52 @@ export function SchemaExplorer({ snapshot, changes, loading }: Props) {
     return result;
   }, [snapshot, changes, filter, t]);
 
+  const tableSchemas = useMemo(() => {
+    const bySchema = new Map<string, Entry[]>();
+    for (const entry of groups.tables) {
+      const bucket = bySchema.get(entry.schema);
+      if (bucket) bucket.push(entry);
+      else bySchema.set(entry.schema, [entry]);
+    }
+    return [...bySchema.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([schema, entries]) => ({ schema, entries }));
+  }, [groups.tables]);
+
+  function renderEntry(e: Entry, showSchema: boolean, padding: string) {
+    return (
+      <li key={e.key}>
+        <button
+          className={`flex w-full items-center gap-2 rounded py-[3px] ${padding} pr-1.5 text-left hover:bg-kraken-hover`}
+          onClick={() => e.table && setOpenTable(openTable === e.key ? null : e.key)}
+          title={e.key}
+        >
+          <span className={`min-w-0 flex-1 truncate ${e.deleted ? 'text-gray-500 line-through' : ''}`}>
+            {showSchema && e.schema && <span className="text-gray-500">{e.schema}.</span>}
+            <span className="text-gray-200">{e.name}</span>
+            {e.hint && <span className="ml-1.5 text-[11px] text-gray-500">{e.hint}</span>}
+          </span>
+          {e.change ? <ChangeBadge type={e.change} /> : <span className="w-[18px]" />}
+        </button>
+        {openTable === e.key && e.table && (
+          <ul className={`mb-1 ${showSchema ? 'ml-9' : 'ml-12'} border-l border-kraken-line pl-2`}>
+            {Object.values(e.table.columns)
+              .sort((a, b) => a.attnum - b.attnum)
+              .map((c) => (
+                <li key={c.name} className="flex gap-2 py-px text-[12px]">
+                  <span className="truncate text-gray-300">{c.name}</span>
+                  <span className="ml-auto shrink-0 font-mono text-[11px] text-gray-500">
+                    {c.dataType}
+                    {c.nullable ? '' : ` ${t('explorer.notNull')}`}
+                  </span>
+                </li>
+              ))}
+          </ul>
+        )}
+      </li>
+    );
+  }
+
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-label={t('explorer.title')}>
       <div className="flex items-center justify-between px-3 pb-2 pt-3">
@@ -154,39 +200,32 @@ export function SchemaExplorer({ snapshot, changes, loading }: Props) {
                   <span className="ml-auto text-[11px] text-gray-500">{entries.length}</span>
                 </button>
                 {!isCollapsed && (
-                  <ul>
-                    {entries.map((e) => (
-                      <li key={e.key}>
-                        <button
-                          className="flex w-full items-center gap-2 rounded py-[3px] pl-7 pr-1.5 text-left hover:bg-kraken-hover"
-                          onClick={() => e.table && setOpenTable(openTable === e.key ? null : e.key)}
-                          title={e.key}
-                        >
-                          <span className={`min-w-0 flex-1 truncate ${e.deleted ? 'text-gray-500 line-through' : ''}`}>
-                            {e.schema && <span className="text-gray-500">{e.schema}.</span>}
-                            <span className="text-gray-200">{e.name}</span>
-                            {e.hint && <span className="ml-1.5 text-[11px] text-gray-500">{e.hint}</span>}
-                          </span>
-                          {e.change ? <ChangeBadge type={e.change} /> : <span className="w-[18px]" />}
-                        </button>
-                        {openTable === e.key && e.table && (
-                          <ul className="mb-1 ml-9 border-l border-kraken-line pl-2">
-                            {Object.values(e.table.columns)
-                              .sort((a, b) => a.attnum - b.attnum)
-                              .map((c) => (
-                                <li key={c.name} className="flex gap-2 py-px text-[12px]">
-                                  <span className="truncate text-gray-300">{c.name}</span>
-                                  <span className="ml-auto shrink-0 font-mono text-[11px] text-gray-500">
-                                    {c.dataType}
-                                    {c.nullable ? '' : ` ${t('explorer.notNull')}`}
-                                  </span>
-                                </li>
-                              ))}
-                          </ul>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
+                  id === 'tables' ? (
+                    <ul>
+                      {tableSchemas.map(({ schema, entries: schemaEntries }) => {
+                        const schemaKey = `schema:${schema}`;
+                        const schemaCollapsed = collapsed[schemaKey] ?? false;
+                        return (
+                          <li key={schema}>
+                            <button
+                              className="flex w-full items-center gap-1 rounded py-[3px] pl-5 pr-1.5 text-left text-gray-400 hover:bg-kraken-hover"
+                              onClick={() => setCollapsed({ ...collapsed, [schemaKey]: !schemaCollapsed })}
+                              data-testid="explorer-schema-group"
+                            >
+                              {schemaCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+                              <span className="min-w-0 truncate font-medium">{schema || '—'}</span>
+                              <span className="ml-auto text-[11px] text-gray-500">{schemaEntries.length}</span>
+                            </button>
+                            {!schemaCollapsed && (
+                              <ul>{schemaEntries.map((e) => renderEntry(e, false, 'pl-10'))}</ul>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <ul>{entries.map((e) => renderEntry(e, true, 'pl-7'))}</ul>
+                  )
                 )}
               </div>
             );
