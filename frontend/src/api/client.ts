@@ -159,8 +159,18 @@ export const api = {
       changeIndexes?: number[] | null;
       expectedTotalChanges?: number | null;
     },
-  ) => post<CommitResult>(`/environments/${e(id)}/vc/commit`, body),
-  execute: (id: string, body: MigrationBody) =>
+      ) => post<CommitResult>(`/environments/${e(id)}/vc/commit`, body),
+      amend: (
+        id: string,
+        body: {
+          message?: string;
+          description?: string;
+          expectedHead?: string | null;
+          changeIndexes?: number[] | null;
+          expectedTotalChanges?: number | null;
+        },
+      ) => post<CommitResult>(`/environments/${e(id)}/vc/amend`, body),
+      execute: (id: string, body: MigrationBody) =>
     post<CommitResult>(`/environments/${e(id)}/vc/execute`, { ...body, dryRun: false }),
   /** runs the migration in a transaction that is rolled back */
   dryRun: (id: string, body: MigrationBody) =>

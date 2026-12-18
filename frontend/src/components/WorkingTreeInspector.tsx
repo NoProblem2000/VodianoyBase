@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Combine,
   FolderTree,
   GitCommitHorizontal,
   List,
@@ -20,6 +21,7 @@ import { groupChanges } from '../lib/changeGroups';
 import { loadSetting, saveSetting } from '../lib/storage';
 import { ChangeBadge } from './Badges';
 import { ChangeList, QuickFixBlock } from './ChangeList';
+import { AmendCommitModal } from './AmendCommitModal';
 import { CommitMessageFields } from './CommitMessageFields';
 import { DiscardModal } from './DiscardModal';
 import { Modal } from './Modal';
@@ -66,6 +68,7 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
   const [message, setMessage] = useState('');
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
+  const [amendOpen, setAmendOpen] = useState(false);
   // null: closed; []: discard everything; [i, ...]: the given changes
   const [discarding, setDiscarding] = useState<number[] | null>(null);
   const [safetyOpen, setSafetyOpen] = useState(false);
@@ -560,6 +563,16 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
               </button>
             </>
           )}
+          {workingTree.head && (
+            <button
+              className="btn"
+              onClick={() => setAmendOpen(true)}
+              disabled={busy || edited}
+              title={edited ? t('amend.editedSqlBlocked') : t('amend.buttonHint')}
+            >
+              <Combine size={14} /> {t('amend.button')}
+            </button>
+          )}
           {commitOpen ? (
             <>
               <button
@@ -586,6 +599,20 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
           )}
         </div>
       </footer>
+
+      {amendOpen && workingTree.head && (
+        <AmendCommitModal
+          env={env}
+          headHash={workingTree.head}
+          totalChanges={diff.changes.length}
+          changeIndexes={partialSelection ? [...selected].sort((a, b) => a - b) : null}
+          onDone={(result) => {
+            setAmendOpen(false);
+            onCommitted(result);
+          }}
+          onClose={() => setAmendOpen(false)}
+        />
+      )}
 
       {fullscreen && (
         <Modal

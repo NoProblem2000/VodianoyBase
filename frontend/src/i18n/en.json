@@ -294,6 +294,21 @@
     "revert": "Revert Commit…",
     "revertTitle": "Undo the changes of this commit with a new commit on top of HEAD (git revert)"
   },
+  "amend": {
+    "button": "Amend HEAD…",
+    "buttonHint": "Add the working-tree changes to the last commit",
+    "editedSqlBlocked": "Reset the manual SQL edits first: amend regenerates SQL from the amended snapshots.",
+    "title": "Amend the last commit",
+    "subtitle": "{{hash}} · working-tree changes become part of this commit",
+    "info": "{{hash}} will be replaced by a new commit with the same parent and a new hash. The old commit stays in the history; other environments are not changed.",
+    "infoPartial": "Only the selected working-tree changes ({{selected}} of {{total}}) will be added to {{hash}}. The new commit replaces HEAD and gets a new hash; the old commit stays in the history and other environments are not changed.",
+    "loading": "Loading commit…",
+    "authorNote": "Author stays: {{author}}",
+    "sqlNote": "The new commit's UP/DOWN SQL is regenerated from the snapshots; manual SQL edits in the working tree are not used.",
+    "confirm": "Amend commit",
+    "running": "Amending…",
+    "done": "Commit amended: {{hash}} · {{message}}"
+  },
   "environments": {
     "title": "Environments",
     "subtitle": "Database connections are stored in pgvc-environments.json next to the application.",
