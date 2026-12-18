@@ -136,16 +136,29 @@ export function WorkingTreeInspector({ env, workingTree, author, onAuthorChange,
   }
 
   function toggle(i: number) {
-    const next = new Set(selected);
-    if (next.has(i)) next.delete(i);
-    else next.add(i);
-    setSelected(next);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
   }
 
   function selectMany(indexes: number[], select: boolean) {
-    const next = new Set(selected);
-    indexes.forEach((i) => (select ? next.add(i) : next.delete(i)));
-    setSelected(next);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      let changed = false;
+      indexes.forEach((i) => {
+        if (select && !next.has(i)) {
+          next.add(i);
+          changed = true;
+        } else if (!select && next.has(i)) {
+          next.delete(i);
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
   }
 
   function toggleShown() {
