@@ -2211,8 +2211,9 @@ public class SchemaDiffEngine {
             if (Objects.equals(fromComment, toComment)) {
                 return;
             }
-            String details = toComment == null ? tx.t("comment.removed", kind)
-                    : tx.t("comment.set", kind, abbreviate(toComment));
+            String details = toComment == null ? tx.t("comment.removed", kind, abbreviate(fromComment))
+                    : fromComment == null ? tx.t("comment.set", kind, abbreviate(toComment))
+                    : tx.t("comment.changed", kind, abbreviate(fromComment), abbreviate(toComment));
             // always MODIFIED: a comment is a property of its object (never a "destructive" change)
             ChangeItem item = under(item(ChangeType.MODIFIED, ObjectType.COMMENT, objectName, details,
                     pairKey("comment", fromComment == null ? null : fromId, toComment == null ? null : toId)),

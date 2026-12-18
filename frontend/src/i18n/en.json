@@ -14,7 +14,7 @@
     "downSql": "DOWN SQL",
     "up": "UP",
     "down": "DOWN",
-    "diffHint": "Changed lines are highlighted: green — new version (UP), red — old version (DOWN)",
+    "diffHint": "Changed lines and fragments are highlighted: green — new version (UP), red — old version (DOWN)",
     "writeMessage": "Write a commit message.",
     "skipVerification": "Skip schema verification",
     "loadingEditor": "Loading editor…",
