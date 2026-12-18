@@ -1584,10 +1584,28 @@ public class SchemaDiffEngine {
             if (f.isMaterialized() != t.isMaterialized()) {
                 return true;
             }
-            if (sameDb && f.getOid() == t.getOid() && f.getSignature() != null && t.getSignature() != null) {
-                return !f.getSignature().equals(t.getSignature());
+            if (sameDb && f.getOid() == t.getOid() && f.getSignature() != null && t.getSignature() != null
+                    && f.getSignature().equals(t.getSignature())) {
+                return false;
             }
-            return !normalizeViewDefinition(f.getDefinition()).equals(normalizeViewDefinition(t.getDefinition()));
+            String fromText = normalizeViewDefinition(f.getDefinition());
+            String toText = normalizeViewDefinition(t.getDefinition());
+            if (fromText.equals(toText)) {
+                return false;
+            }
+            // PostgreSQL 16 changed the view deparser: no redundant table prefixes any more (PG 14/15 printed
+            // "table.column", PG 16/17 "column"). Ignore only that cosmetic difference when the two servers are on
+            // different sides of this change - a real change, or a different qualifier (a.id vs b.id), stays visible.
+            if (viewDeparserDiffers()) {
+                return !ViewDefinitionComparator.equivalent(fromText, toText);
+            }
+            return true;
+        }
+
+        private boolean viewDeparserDiffers() {
+            int a = from.getServerVersion();
+            int b = to.getServerVersion();
+            return a > 0 && b > 0 && (a < 160000) != (b < 160000);
         }
 
         private static String normalizeViewDefinition(String definition) {
