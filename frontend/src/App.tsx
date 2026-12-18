@@ -23,6 +23,7 @@ import { IgnoreRulesModal } from './components/IgnoreRulesModal';
 import { MatrixModal } from './components/MatrixModal';
 import { NewMigrationModal } from './components/NewMigrationModal';
 import { RevertModal } from './components/RevertModal';
+import { RenameCommitModal } from './components/RenameCommitModal';
 import { RollbackModal } from './components/RollbackModal';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import { SnapshotSyncModal } from './components/SnapshotSyncModal';
@@ -44,6 +45,7 @@ type ModalState =
   | { kind: 'branch'; target: string }
   | { kind: 'about' }
   | { kind: 'delete'; target: string }
+  | { kind: 'rename'; target: string }
   | { kind: 'snapshot-sync' }
   | { kind: 'matrix' }
   | { kind: 'ignore-rules' }
@@ -141,6 +143,11 @@ function Workspace() {
   function deleteBlockedReason(commit: GraphCommit): string | null {
     const envs = liveIn.get(commit.hash);
     return envs && envs.length > 0 ? t('commit.deleteBlocked', { envs: envs.join(', ') }) : null;
+  }
+
+  function renameBlockedReason(): string | null {
+    const offline = (graph?.environments ?? []).filter((env) => !env.reachable).map((env) => env.name);
+    return offline.length > 0 ? t('commit.renameBlocked', { envs: offline.join(', ') }) : null;
   }
 
   const afterChange = useCallback(
@@ -314,6 +321,8 @@ function Workspace() {
               onDelete={() => setModal({ kind: 'delete', target: selectedCommit.hash })}
               revertBlockedReason={revertBlockedReason(selectedCommit)}
               onRevert={() => setModal({ kind: 'revert', target: selectedCommit.hash })}
+              renameBlockedReason={renameBlockedReason()}
+              onRename={() => setModal({ kind: 'rename', target: selectedCommit.hash })}
               onExportSnapshot={() => void exportSnapshot(inspectorSource, selectedCommit.hash)}
             />
           ) : (
@@ -402,6 +411,13 @@ function Workspace() {
           onClose={closeModal}
         />
       )}
+      {modal.kind === 'rename' && commitsByHash.has(modal.target) && (
+        <RenameCommitModal
+          commit={commitsByHash.get(modal.target)!}
+          onDone={() => void afterChange(modal.target)}
+          onClose={closeModal}
+        />
+      )}
       {modal.kind === 'revert' && activeEnv && (
         <RevertModal
           env={activeEnv}
@@ -438,6 +454,7 @@ function Workspace() {
               rollbackBlocked: rollbackBlockedReason(c),
               softResetBlocked: softResetBlockedReason(c),
               deleteBlocked: deleteBlockedReason(c),
+              renameBlocked: renameBlockedReason(),
               onRevert: () => setModal({ kind: 'revert', target: c.hash }),
               onRollback: () => setModal({ kind: 'rollback', target: c.hash }),
               onSoftReset: () => setModal({ kind: 'soft-reset', target: c.hash }),
@@ -447,6 +464,7 @@ function Workspace() {
               onCopyHash: () => void copy(c.hash, t('ctx.hashWord')),
               onCopyMessage: () => void copy([c.message, c.description].filter(Boolean).join('\n\n'), t('ctx.messageWord')),
               onDelete: () => setModal({ kind: 'delete', target: c.hash }),
+              onRename: () => setModal({ kind: 'rename', target: c.hash }),
             }}
           />
         );

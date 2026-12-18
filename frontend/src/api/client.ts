@@ -32,6 +32,7 @@ import type {
   QuickFixResult,
   PushResult,
   ReferenceDataTable,
+  RenameCommitResult,
   RevertPlan,
   RollbackPlan,
   RollbackResult,
@@ -284,6 +285,10 @@ export const api = {
     get<DeletionPlan>(`/vc/commits/${e(hash)}/deletion-plan`, { mode }),
   deleteCommit: (hash: string, mode: DeletionMode) =>
     http.delete<DeletionResult>(`/vc/commits/${e(hash)}`, { params: { mode } }).then((r) => r.data),
+  renameCommit: (hash: string, message: string, description?: string) =>
+    http
+      .put<RenameCommitResult>(`/vc/commits/${e(hash)}`, { message, description })
+      .then((r) => r.data),
 
   // all environments
   graph: () => get<GlobalGraph>('/vc/graph'),

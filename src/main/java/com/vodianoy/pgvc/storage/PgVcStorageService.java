@@ -219,6 +219,27 @@ public class PgVcStorageService {
                 c.getDownSql(), c.getSchemaSnapshotJson(), c.getDdlLogHistoryJson()) == 1;
     }
 
+    /**
+     * Changes the human-readable message/description of an existing commit in place. The hash is deliberately not
+     * recomputed: it is the stable identity of the commit that parent links, refs and exported bundles refer to.
+     * Keeps working when an older installation has no {@code description} column yet.
+     */
+    public int updateCommitMessage(String envId, String hash, String message, String description) {
+        JdbcTemplate jdbc = requireInitialized(envId);
+        boolean described = description != null && !description.isBlank();
+        if (described && !hasDescription(envId, jdbc)) {
+            jdbc.execute(DESCRIPTION_DDL);
+            if (!hasDescription(envId, jdbc)) {
+                throw ApiException.conflict("pgvc.descriptionUpgrade", envId);
+            }
+        }
+        if (hasDescription(envId, jdbc)) {
+            return jdbc.update("UPDATE _pgvc.commits SET message = ?, description = ? WHERE hash = ?",
+                    message, described ? description : null, hash);
+        }
+        return jdbc.update("UPDATE _pgvc.commits SET message = ? WHERE hash = ?", message, hash);
+    }
+
     /** _pgvc.commits has the description column (v1.9.0+; positive answers are remembered per database). */
     private boolean hasDescription(String envId, JdbcTemplate jdbc) {
         String key = envId + "|" + environments.getEnvironment(envId).getJdbcUrl();

@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -39,6 +40,7 @@ public class VcController {
     private final PostgresSchemaIntrospector introspector;
     private final VersionControlService versionControl;
     private final CommitDeletionService deletion;
+    private final CommitRenameService rename;
 
     // ------------------------------------------------------------------ _pgvc metadata
 
@@ -210,6 +212,12 @@ public class VcController {
     public DeletionResult deleteCommit(@PathVariable("hash") String hash,
                                        @RequestParam(value = "mode", defaultValue = "COMMIT") DeletionMode mode) {
         return deletion.delete(hash, mode);
+    }
+
+    /** Changes the message/description of a commit in every environment that has it; the hash stays the same. */
+    @PutMapping("/vc/commits/{hash}")
+    public RenameCommitResult renameCommit(@PathVariable("hash") String hash, @RequestBody RenameCommitRequest request) {
+        return rename.rename(hash, request);
     }
 
     /** What reverting one commit (git revert) would execute on {@code envId}. */

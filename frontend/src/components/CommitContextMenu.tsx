@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Camera, ClipboardCopy, FileCode2, GitBranch, GitBranchPlus, Hash, RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import { Camera, ClipboardCopy, FileCode2, GitBranch, GitBranchPlus, Hash, Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import type { GraphCommit } from '../api/types';
 import { firstLine, shortHash } from '../lib/format';
 import { useI18n } from '../i18n';
@@ -10,10 +10,12 @@ export interface CommitMenuActions {
   rollbackBlocked: string | null;
   softResetBlocked: string | null;
   deleteBlocked: string | null;
+  renameBlocked: string | null;
   onRevert: () => void;
   onRollback: () => void;
   onSoftReset: () => void;
   onCreateBranch: () => void;
+  onRename: () => void;
   onExportSnapshot: () => void;
   onExportSql: () => void;
   onCopyHash: () => void;
@@ -56,6 +58,7 @@ export function CommitContextMenu({ commit, x, y, actions, onClose }: Props) {
       { id: 'rollback', icon: <RotateCcw size={14} />, label: t('ctx.rollback'), run: actions.onRollback, blocked: actions.rollbackBlocked },
       { id: 'softReset', icon: <GitBranch size={14} />, label: t('ctx.softReset'), run: actions.onSoftReset, blocked: actions.softResetBlocked },
       { id: 'branch', icon: <GitBranchPlus size={14} />, label: t('ctx.branch'), run: actions.onCreateBranch },
+      { id: 'rename', icon: <Pencil size={14} />, label: t('ctx.rename'), run: actions.onRename, blocked: actions.renameBlocked },
     ],
     [
       { id: 'snapshot', icon: <Camera size={14} />, label: t('ctx.snapshot'), run: actions.onExportSnapshot },

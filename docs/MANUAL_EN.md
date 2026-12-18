@@ -1,6 +1,6 @@
 # VodianoyBase — User and Architecture Manual
 
-Version 1.9.19. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
+Version 1.9.20. Русская версия: [MANUAL_RU.md](MANUAL_RU.md). REST API, formats and internal algorithms (in
 Russian): [TECHNICAL.ru.md](TECHNICAL.ru.md).
 
 The same manual is built into the UI: the **📖 Docs** button in the top bar (works offline — on an isolated site the
@@ -150,8 +150,10 @@ Every commit stores:
   functions, triggers, ENUMs, extensions, comments, reference-data rows);
 - `ddl_log_history` — the DDL the triggers captured before the commit.
 
-The hash is SHA-256 of parent, author, message, time, SQL and snapshot. A commit pushed to Stage and Prod has **the
-same hash** in every database — that is how the graph knows where each environment is.
+The hash is SHA-256 of parent, author, message, time, SQL and snapshot and is computed when the commit is created. A
+commit pushed to Stage and Prod has **the same hash** in every database — that is how the graph knows where each
+environment is. Renaming changes the message and description but keeps the hash: it is the stable identity for parent
+links, `HEAD` and offline bundles.
 
 ---
 
@@ -159,7 +161,7 @@ same hash** in every database — that is how the graph knows where each environ
 
 ### 2.1. First start
 
-1. **Start the application:** `java -jar VodianoyBase-1.9.19.jar` and open http://localhost:8765.
+1. **Start the application:** `java -jar VodianoyBase-1.9.20.jar` and open http://localhost:8765.
 2. **Add an environment:** **Environments → Add environment**: name, badge color, **Host**, **Port**, user, password
    → **Load databases**. The databases of the server (with comments) appear on the left, the schemas of the
    picked database on the right: tick the ones to track or keep **All schemas** (schemas created later are tracked
@@ -411,9 +413,14 @@ chain, Revert only the chosen commit.
 ### 3.5. Commit context menu
 
 Right-clicking a commit in the graph opens a menu (instead of the browser's): **Revert Commit…**, **Rollback DB to
-here…**, **Roll back branch to here (no DB changes)…**, **Create branch here…**, **Export snapshot (.pgsnap.json)**,
+here…**, **Roll back branch to here (no DB changes)…**, **Create branch here…**, **Rename Commit…**, **Export snapshot (.pgsnap.json)**,
 **Export .SQL of this commit**, **Copy Commit Hash**, **Copy Message**, **Delete Commit…**. It closes on a click outside
 or Escape; unavailable items are greyed out with a tooltip saying why.
+
+**Rename Commit…** (or **Rename…** in the commit panel) changes the summary and description in every environment that
+has the commit. The hash, parent links, history and database schemas stay unchanged; when saving an older multi-line
+message, its continuation moves into the description. The action is blocked while any configured environment is
+unreachable — otherwise the same hash would get different messages in different databases.
 
 **Create branch here** — there are no named branches, so the dialog offers the two ways to start a line at this
 commit: roll the active database back to it (its next commit starts the branch), or push the history up to it into
@@ -613,7 +620,7 @@ applied.
 | Initialize: "needs a SUPERUSER" | a superuser initializes once; afterwards an ordinary role is enough |
 | DDL does not appear in the log | check the triggers: `SELECT evtname, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'pgvc%';` (`D` = disabled: `ALTER EVENT TRIGGER pgvc_ddl_trigger ENABLE;`) |
 | "Cannot connect" | JDBC URL, network, `pg_hba.conf`; **Test connection** shows the driver error |
-| Port 8765 is busy | `java -jar VodianoyBase-1.9.19.jar --server.port=9000` |
+| Port 8765 is busy | `java -jar VodianoyBase-1.9.20.jar --server.port=9000` |
 | The UI must be opened from another machine | `--server.address=0.0.0.0` (the UI has no authentication — internal networks only) |
 
 ### 5.4. Manual changes to the `_pgvc` schema

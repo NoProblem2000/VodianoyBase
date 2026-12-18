@@ -213,6 +213,13 @@ export interface CommitResult {
   remainingChanges?: number;
 }
 
+export interface RenameCommitResult {
+  /** The same commit (same hash) with the updated message and description. */
+  commit: CommitNode;
+  /** Environments whose copy of the commit was updated. */
+  environmentIds: string[];
+}
+
 export interface CommitDetails {
   hash: string;
   parentHash: string | null;
