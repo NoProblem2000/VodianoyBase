@@ -83,6 +83,7 @@ public final class TestDatabases {
         public final VersionControlService vc;
         public final OfflineMigrationService offline;
         public final com.vodianoy.pgvc.vcs.CommitDeletionService deletion;
+        public final com.vodianoy.pgvc.vcs.CommitRenameService rename;
         public final com.vodianoy.pgvc.snapshot.SnapshotSyncService snapshots;
         public final org.springframework.context.MessageSource messages = new com.vodianoy.pgvc.config.I18nConfig().messageSource();
         public final com.vodianoy.pgvc.execution.MigrationRunner runner;
@@ -108,6 +109,7 @@ public final class TestDatabases {
             vc = new VersionControlService(environments, storage, introspector, engine, objectMapper(), history, runner, safety);
             offline = new OfflineMigrationService(environments, storage, history);
             deletion = new com.vodianoy.pgvc.vcs.CommitDeletionService(vc, environments, storage, history);
+            rename = new com.vodianoy.pgvc.vcs.CommitRenameService(environments, storage);
             snapshots = new com.vodianoy.pgvc.snapshot.SnapshotSyncService(environments, storage, introspector, engine, vc, safety);
             matrix = new com.vodianoy.pgvc.matrix.MatrixCompareService(environments, introspector, engine);
             referenceData = new com.vodianoy.pgvc.refdata.ReferenceDataService(environments, storage, introspector);

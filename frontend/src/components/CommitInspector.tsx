@@ -7,6 +7,7 @@ import {
   FileDown,
   FolderTree,
   List,
+  Pencil,
   RotateCcw,
   Trash2,
   Undo2,
@@ -34,10 +35,13 @@ interface Props {
   deleteBlockedReason: string | null;
   /** null when the commit can be reverted in the active environment (it is in its history) */
   revertBlockedReason: string | null;
+  /** null when the commit can be renamed (all environments must be reachable) */
+  renameBlockedReason: string | null;
   onRevert: () => void;
   onExportSingle: () => void;
   onRollback: () => void;
   onDelete: () => void;
+  onRename: () => void;
   onExportSnapshot: () => void;
 }
 
@@ -73,7 +77,7 @@ export function CommitInspector(p: Props) {
     return () => {
       cancelled = true;
     };
-  }, [p.sourceEnvId, p.commit.hash]);
+  }, [p.sourceEnvId, p.commit.hash, p.commit.message, p.commit.description]);
 
   const ddl: AuditLogEntry[] = Array.isArray(details?.ddlLogHistory) ? (details!.ddlLogHistory as AuditLogEntry[]) : [];
   const commitChanges = changes?.changes ?? [];
@@ -257,6 +261,14 @@ export function CommitInspector(p: Props) {
         </button>
         <button className="btn" onClick={p.onExportSnapshot} title={t('commit.exportSnapshotTitle')}>
           <FileDown size={14} /> {t('commit.exportSnapshot')}
+        </button>
+        <button
+          className="btn"
+          onClick={p.onRename}
+          disabled={p.renameBlockedReason !== null}
+          title={p.renameBlockedReason ?? t('commit.renameHint')}
+        >
+          <Pencil size={14} /> {t('commit.rename')}
         </button>
         <span className="flex-1" />
         <button
