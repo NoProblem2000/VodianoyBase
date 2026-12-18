@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ChevronRight, Package, Play, Undo2, Wrench } from 'lucide-react';
 import type { ChangeItem, ChangeType, QuickFix } from '../api/types';
 import { groupChanges, type ChangeGroup } from '../lib/changeGroups';
@@ -58,7 +58,17 @@ function functionSqlDiff(c: ChangeItem): { oldChanged: boolean[]; newChanged: bo
 }
 
 /** A checkbox that shows "some selected" (indeterminate). */
-function GroupCheckbox({ state, onChange, label }: { state: 'all' | 'some' | 'none'; onChange: () => void; label: string }) {
+function GroupCheckbox({
+  state,
+  onChange,
+  onPointerDown,
+  label,
+}: {
+  state: 'all' | 'some' | 'none';
+  onChange: () => void;
+  onPointerDown?: (e: ReactPointerEvent<HTMLInputElement>) => void;
+  label: string;
+}) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = state === 'some';
@@ -69,8 +79,19 @@ function GroupCheckbox({ state, onChange, label }: { state: 'all' | 'some' | 'no
       type="checkbox"
       className="ml-1 shrink-0 accent-teal-500"
       checked={state === 'all'}
-      onChange={onChange}
-      onClick={(e) => e.stopPropagation()}
+      onChange={() => {}}
+      onClick={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (e.detail === 0) onChange();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== ' ' && e.key !== 'Enter') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) onChange();
+      }}
+      onPointerDown={onPointerDown}
       aria-label={label}
       title={label}
     />
@@ -103,6 +124,58 @@ export function ChangeList({
     if (collapsedGroups !== undefined) onCollapsedGroupsChange?.(next);
     else setCollapsedLocal(next);
   }
+  const listRef = useRef<HTMLUListElement>(null);
+  const dragRef = useRef<{ pointerId: number; value: boolean; last: string } | null>(null);
+  useEffect(() => {
+    const stop = (e: PointerEvent) => {
+      if (dragRef.current && e.pointerId === dragRef.current.pointerId) dragRef.current = null;
+    };
+    const clear = () => {
+      dragRef.current = null;
+    };
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+      window.removeEventListener('blur', clear);
+    };
+  }, []);
+
+  function applySelection(indexes: number[], value: boolean) {
+    if (indexes.length === 0) return;
+    if (onSelectMany) onSelectMany(indexes, value);
+    else if (onToggleSelect) {
+      indexes.forEach((i) => {
+        if ((selected?.has(i) ?? false) !== value) onToggleSelect(i);
+      });
+    }
+  }
+
+  /** Pressing a checkbox starts painting: every row or group checkbox under the pointer gets this value. */
+  function beginDrag(e: ReactPointerEvent<HTMLInputElement>, indexes: number[], value: boolean) {
+    if (e.button !== 0 || indexes.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.focus({ preventScroll: true });
+    dragRef.current = { pointerId: e.pointerId, value, last: indexes.join(' ') };
+    applySelection(indexes, value);
+  }
+
+  function handlePointerMove(e: ReactPointerEvent<HTMLUListElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const source = e.target as Element | null;
+    const target = source?.closest ? source.closest<HTMLElement>('[data-select-indexes]') : null;
+    if (!target || !listRef.current?.contains(target)) return;
+    const indexesText = target.dataset.selectIndexes?.trim();
+    if (!indexesText || indexesText === drag.last) return;
+    drag.last = indexesText;
+    e.preventDefault();
+    applySelection(indexesText.split(/\s+/).map(Number), drag.value);
+  }
+
   if (changes.length === 0) {
     return <p className="px-1 py-2 text-gray-500">{emptyText ?? t('workingTree.noChanges')}</p>;
   }
@@ -119,14 +192,31 @@ export function ChangeList({
     const warnings = (c.warnings ?? []).filter((w) => !c.quickFixes?.some((f) => f.message === w));
     const sqlDiff = expandable && open === i ? functionSqlDiff(c) : null;
     return (
-      <li key={`${c.objectType}-${c.objectName}-${c.changeType}-${i}`} className={nested ? 'pl-5' : ''} data-change-index={i}>
+      <li
+        key={`${c.objectType}-${c.objectName}-${c.changeType}-${i}`}
+        className={nested ? 'pl-5' : ''}
+        data-change-index={i}
+        data-select-indexes={i}
+      >
         <div className="group flex items-start">
           {onToggleSelect && (
             <input
               type="checkbox"
               className="ml-1 mt-2 shrink-0 accent-teal-500"
               checked={selected?.has(i) ?? false}
-              onChange={() => onToggleSelect(i)}
+              onChange={() => {}}
+              onClick={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                if (e.detail === 0) onToggleSelect(i);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== ' ' && e.key !== 'Enter') return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (!e.repeat) onToggleSelect(i);
+              }}
+              onPointerDown={(e) => beginDrag(e, [i], !(selected?.has(i) ?? false))}
               aria-label={`${t('workingTree.select')}: ${c.objectName}`}
             />
           )}
@@ -231,7 +321,11 @@ export function ChangeList({
   }
 
   if (!grouped) {
-    return <ul className="divide-y divide-kraken-line/60">{shown.map(([c, i]) => renderChange(c, i, false))}</ul>;
+    return (
+      <ul ref={listRef} onPointerMove={handlePointerMove} className="divide-y divide-kraken-line/60">
+        {shown.map(([c, i]) => renderChange(c, i, false))}
+      </ul>
+    );
   }
 
   const groups: ChangeGroup[] = groupChanges(changes)
@@ -252,7 +346,7 @@ export function ChangeList({
   }
 
   return (
-    <ul className="divide-y divide-kraken-line/60" data-grouped="true">
+    <ul ref={listRef} onPointerMove={handlePointerMove} className="divide-y divide-kraken-line/60" data-grouped="true">
       {groups.map((g) => {
         if (g.indexes.length === 1) return renderChange(changes[g.indexes[0]], g.indexes[0], false);
         const isCollapsed = collapsed.has(g.key);
@@ -262,9 +356,17 @@ export function ChangeList({
         g.indexes.forEach((i) => counts.set(changes[i].changeType, (counts.get(changes[i].changeType) ?? 0) + 1));
         return (
           <li key={`group-${g.key}`} data-group={g.key}>
-            <div className="flex items-center gap-1.5 bg-kraken-panel/60 py-1">
+            <div
+              className="flex items-center gap-1.5 bg-kraken-panel/60 py-1"
+              data-select-indexes={g.indexes.join(' ')}
+            >
               {onToggleSelect && (
-                <GroupCheckbox state={state} onChange={() => toggleGroup(g)} label={t('group.select', { name: g.key })} />
+                <GroupCheckbox
+                  state={state}
+                  onChange={() => toggleGroup(g)}
+                  onPointerDown={(e) => beginDrag(e, g.indexes, state !== 'all')}
+                  label={t('group.select', { name: g.key })}
+                />
               )}
               <button
                 type="button"
