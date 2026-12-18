@@ -29,6 +29,8 @@ export interface AppData {
   snapshot: DatabaseSnapshot | null;
   auditLog: AuditLogEntry[];
   loading: boolean;
+  /** the schema explorer is waiting for fresh snapshot data (initial load, refresh or a DDL-triggered reload) */
+  schemaLoading: boolean;
   /** error of loading the working tree / snapshot of the active environment */
   envError: string | null;
   /** duration of the last full refresh ("Refreshed in 120 ms") */
@@ -46,8 +48,10 @@ export function useAppData(onError: (message: string) => void): AppData {
   const [snapshot, setSnapshot] = useState<DatabaseSnapshot | null>(null);
   const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [schemaLoading, setSchemaLoading] = useState(false);
   const [envError, setEnvError] = useState<string | null>(null);
   const [timing, setTiming] = useState<RefreshTiming | null>(null);
+  const loadSeq = useRef(0);
   const lastServer = useRef<{ serverMs: number | null; introspectionMs: number | null }>({ serverMs: null, introspectionMs: null });
   const activeIdRef = useRef<string | null>(null);
   const onErrorRef = useRef(onError);
@@ -56,33 +60,41 @@ export function useAppData(onError: (message: string) => void): AppData {
   const loadActive = useCallback(async (env: EnvironmentView | null) => {
     activeIdRef.current = env?.id ?? null;
     if (!env) {
+      loadSeq.current++;
+      setSchemaLoading(false);
       setStatus(null);
       setWorkingTree(null);
       setSnapshot(null);
       setAuditLog([]);
       return;
     }
-    const st = await api.status(env.id);
-    setStatus(st);
-    if (!st.reachable || !st.initialized) {
-      setWorkingTree(null);
-      setSnapshot(null);
-      setAuditLog([]);
-      setEnvError(st.reachable ? null : st.error);
-      return;
-    }
+    const seq = ++loadSeq.current;
+    setSchemaLoading(true);
     try {
+      const st = await api.status(env.id);
+      if (loadSeq.current !== seq) return;
+      setStatus(st);
+      if (!st.reachable || !st.initialized) {
+        setWorkingTree(null);
+        setSnapshot(null);
+        setAuditLog([]);
+        setEnvError(st.reachable ? null : st.error);
+        return;
+      }
       // one request reads the catalog once: the diff and the schema explorer use the same live snapshot
       const wt = await api.workingTree(env.id, true);
-      if (activeIdRef.current !== env.id) return;
+      if (loadSeq.current !== seq) return;
       const snap = wt.snapshot ?? (await api.snapshot(env.id));
+      if (loadSeq.current !== seq) return;
       lastServer.current = { serverMs: wt.durationMs ?? null, introspectionMs: wt.introspectionMs ?? null };
       setWorkingTree({ ...wt, snapshot: undefined });
       setSnapshot(snap);
       setAuditLog(wt.auditLog);
       setEnvError(null);
     } catch (e) {
-      setEnvError((e as Error).message);
+      if (loadSeq.current === seq) setEnvError((e as Error).message);
+    } finally {
+      if (loadSeq.current === seq) setSchemaLoading(false);
     }
   }, []);
 
@@ -133,11 +145,17 @@ export function useAppData(onError: (message: string) => void): AppData {
         if (activeIdRef.current !== envId) return;
         if (auditKey(log) !== lastAuditKey.current) {
           setAuditLog(log);
-          const wt = await api.workingTree(envId, true);
-          const snap = wt.snapshot ?? (await api.snapshot(envId));
-          if (activeIdRef.current === envId) {
-            setWorkingTree({ ...wt, snapshot: undefined });
-            setSnapshot(snap);
+          const seq = ++loadSeq.current;
+          setSchemaLoading(true);
+          try {
+            const wt = await api.workingTree(envId, true);
+            const snap = wt.snapshot ?? (await api.snapshot(envId));
+            if (activeIdRef.current === envId && loadSeq.current === seq) {
+              setWorkingTree({ ...wt, snapshot: undefined });
+              setSnapshot(snap);
+            }
+          } finally {
+            if (loadSeq.current === seq) setSchemaLoading(false);
           }
         }
       } catch {
@@ -148,7 +166,10 @@ export function useAppData(onError: (message: string) => void): AppData {
   }, [status?.initialized, status?.reachable, status?.environmentId]);
 
   const activeEnv = environments.find((e) => e.active) ?? environments[0] ?? null;
-  return { environments, activeEnv, graph, status, workingTree, snapshot, auditLog, loading, envError, timing, refresh, setActive };
+  return {
+    environments, activeEnv, graph, status, workingTree, snapshot, auditLog, loading,
+    schemaLoading: loading || schemaLoading, envError, timing, refresh, setActive,
+  };
 }
 
 function auditKey(log: AuditLogEntry[]): string {
